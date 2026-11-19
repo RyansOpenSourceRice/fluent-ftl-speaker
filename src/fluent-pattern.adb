@@ -90,7 +90,14 @@ package body Fluent.Pattern with SPARK_Mode => On is
       --  A lone CR is content, never a break (the EBNF line_end has
       --  no lone CR, and the reference keeps trailing CRs as text).
       function At_Break (P : Positive) return Boolean
-      with Pre => P in Source'First .. Source'Last + 1
+      --  P - 1 form keeps one-past-the-end without Source'Last + 1
+      --  (whose overflow the prover cannot discharge standalone);
+      --  P in Source'First .. Source'Last + 1 is exactly
+      --  P >= Source'First and then P - 1 <= Source'Last.
+      with Pre => P >= Source'First
+        and then P - 1 <= Source'Last
+        and then Source'First = 1
+        and then Source'Length <= Syntax.Max_Source_Length
       is
       begin
          if P > Source'Last then
