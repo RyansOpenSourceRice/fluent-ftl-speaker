@@ -62,7 +62,7 @@ jobs:
           alr -n toolchain
           alr -n exec -- gnat --version | grep -q "GNAT 16.1.0"
           alr -n exec -- gprbuild --version
-      - run: alr -n build && alr -n exec -- gprbuild -P tests/tests.gpr && alr -n exec -- ./bin/test_m0 && alr -n exec -- ./bin/test_m1a
+      - run: alr -n build && alr -n exec -- gprbuild -P tests/tests.gpr && alr -n exec -- ./bin/test_m0 && alr -n exec -- ./bin/test_m1a && alr -n exec -- ./bin/test_m1b > /tmp/m1b_actual.txt && python3 tests/dump_expected.py tests/fixtures/upstream | diff - /tmp/m1b_actual.txt
   sast:
     runs-on: ubuntu-latest
     steps:

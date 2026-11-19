@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased (M1b — pattern parsing)
+
+- Added `Fluent.Pattern`: recursive-descent pattern parser
+  (`Parse_Pattern`, `Validate_Resource`) producing a structural AST
+  (text elements, placeables, string/number literals, variable/message/
+  term references, function calls with positional/named args, select
+  expressions with variants) under SPARK Silver; invalid patterns
+  invalidate their entry (Junk) with entry-level recovery.
+- Added `tests/test_m1b.adb` differential driver: full AST-vs-JSON dump
+  compared byte-for-byte against `dump_expected.py` over all 39 pinned
+  upstream fixtures (39/39 identical); CI runs the diff.
+- Vendored upstream JSON fixtures pinned at `projectfluent/fluent`
+  `3dbb402` (`tests/fixtures/upstream/` + `PIN.md` + `SHA256SUMS`).
+- Pattern dedent matches the reference per-value common-indent rule
+  exactly (pre-scan with placeable-line votes, string-aware brace
+  tracking), verified input-by-input against `fluent.js`.
+- M1a entry-boundary follow-ups: column-0 attribute lines attach to the
+  entry; column-0 lines inside open placeables continue only with a
+  continuation reason; attached comments detach when the entry's
+  pattern is invalid.
+
 ## Unreleased (M1a — entry-level parser)
 
 - Added `Fluent.Syntax.Parse_Resource`: recursive-descent entry parser

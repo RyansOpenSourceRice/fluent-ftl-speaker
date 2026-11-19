@@ -59,11 +59,39 @@ Upstream conformance: `https://github.com/projectfluent/fluent`
   exact tag match else first bundle else `0`).
 - `Fluent.Unicode` (SPARK_Mode Off) — `To_Virtual(String)` /
   `From_Virtual(Virtual_String)` via `VSS.Strings.Conversions`.
+- `Fluent.Pattern` (M1b) — `Max_Elements = 64`,
+  `Max_Expressions = 128`, `Max_Variants = 32`, `Max_Arguments = 32`,
+  `Max_Pooled_Text = 4_096`, `Max_Parse_Depth = 8`; `Pattern_Tree`
+  (element/expression/variant/argument nodes plus a text pool and
+  contiguous index-ref pools); `Parse_Pattern(Source, Span, Tree,
+  Valid)` (Pre `Source'Length <= Max_Source_Length`, span present and
+  in range); `Validate_Resource(Source, Entries, Count)` re-parses
+  every message/term value and attribute value, converting entries
+  with invalid patterns to `Junk` (Post `Count` unchanged in length —
+  entries are rewritten in place, never added or removed).
 
 ## 2. Behavior
 
 - Lenient entries: malformed entries become `Junk` nodes; parsing resumes at
   the next column-0 line (mirrors `fluent-rs` `fluent-syntax` posture).
+- Pattern validation (M1b, matches `fluent.js` `parser.ts` semantics
+  verified input-by-input against the reference): string literals keep
+  escapes raw (no decode); function names are uppercase-led; term
+  attributes are invalid in placeables (selector-only); plain message
+  references are invalid as selectors; term selectors are valid only as
+  `.attr()`-style with an attribute and no/empty args; trailing commas
+  are accepted in calls; named arguments cannot duplicate or follow a
+  positional; line breaks are allowed before `(` and before `:` in
+  named args; a lone CR is content, not a line break (LF or CRLF only).
+- Pattern dedent (M1b, matches reference `getPattern`/`dedent`): the
+  per-value common indent is the minimum over the value's own
+  non-blank lines — including a fresh-start first line and
+  placeable-start lines, excluding a mid-line start — computed by
+  pre-scan (lines nested inside placeables do not vote; a line-start
+  `[`, `*` or `}` at depth zero ends the value); every fresh line
+  sheds up to that many spaces while parsing. Trailing whitespace
+  (breaks, spaces, tabs) is stripped at value end. A stray `}` at
+  pattern top level is invalid; blank-line whitespace is dropped.
 - Resolution never raises: unknown message/attribute/term, missing variable,
   missing `*` default, and cycles render as locale-appropriate fallback
   (`{id}`, `{select}`, etc.) with a `Format_Error` value for inspection.
@@ -76,9 +104,10 @@ Upstream conformance: `https://github.com/projectfluent/fluent`
 - M1a: entry-level parser; entry/attribute/comment structure vs 21
   all-valid upstream fixtures (entry-kind + identifier sequences);
   18 pattern-semantic fixtures deferred with reasons, re-enabled in M1b.
-- M1b: full EBNF patterns; entry/pattern/placeable coverage with full
-  structural AST-vs-JSON comparison; invalid patterns become Junk;
-  discontinued variant-list syntax explicitly rejected.
+- M1b (done): full EBNF patterns; entry/pattern/placeable coverage with full
+  structural AST-vs-JSON comparison (39/39 upstream fixtures byte-identical);
+  invalid patterns become Junk; discontinued variant-list syntax
+  explicitly rejected.
 - M2: resolver (literals, variables `$x`, references, terms `-t`,
   `NUMBER`/`DATETIME`, select, attributes); `fluent-bundle` parity.
 - M3: CLDR plural subset + `langneg`/`fallback` parity vs `Intl.*` goldens.

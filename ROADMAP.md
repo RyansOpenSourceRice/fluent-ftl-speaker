@@ -4,21 +4,22 @@
 
 - **M0 (0.1.0)** — SPARK Silver contracts for all units, VSS boundary,
   repo floor, CI shape, M0 executable tests, hello example.
-
-## In progress
-
 - **M1a** — entry-level parser (`Fluent.Syntax` + `Parse_Resource`):
   message/term/comment/blank/junk lines, identifiers, attributes, source
   spans, brace-depth-aware raw value spans. Fixture driver asserts
   entry-kind + identifier sequences for 21 all-valid fixtures; 18
-  pattern-semantic fixtures deferred with reasons, re-enabled in M1b.
+  pattern-semantic fixtures deferred with reasons (their entry validity
+  needs pattern validation; covered end-to-end by the M1b differential).
 
-## Planned
+## In progress
 
 - **M1b** — pattern parsing (text elements, placeables, expressions,
   select/variant structure) with full structural AST-vs-JSON fixture
-  comparison; invalid patterns become Junk with entry-level recovery;
-  discontinued variant-list syntax explicitly rejected.
+  comparison (39/39 byte-identical); invalid patterns become Junk with
+  entry-level recovery; discontinued variant-list syntax explicitly
+  rejected. Remaining: merge PR, then M2.
+
+## Planned
 - **M2** — resolver: literals, variables, message/term references,
   attributes, `NUMBER`/`DATETIME`, select evaluation, fallback rendering;
   `fluent-bundle` parity; resolver fixture behavior checks.
