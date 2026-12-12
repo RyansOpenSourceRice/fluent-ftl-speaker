@@ -1,5 +1,39 @@
 # Changelog
 
+## Unreleased (M1b — pattern parsing)
+
+- Added `Fluent.Pattern`: recursive-descent pattern parser
+  (`Parse_Pattern`, `Validate_Resource`) producing a structural AST
+  (text elements, placeables, string/number literals, variable/message/
+  term references, function calls with positional/named args, select
+  expressions with variants) under SPARK Silver; invalid patterns
+  invalidate their entry (Junk) with entry-level recovery.
+- Added `tests/test_m1b.adb` differential driver: full AST-vs-JSON dump
+  compared byte-for-byte against `dump_expected.py` over all 39 pinned
+  upstream fixtures (39/39 identical); CI runs the diff.
+- Vendored upstream JSON fixtures pinned at `projectfluent/fluent`
+  `3dbb402` (`tests/fixtures/upstream/` + `PIN.md` + `SHA256SUMS`).
+- Pattern dedent matches the reference per-value common-indent rule
+  exactly (pre-scan with placeable-line votes, string-aware brace
+  tracking), verified input-by-input against `fluent.js`.
+- M1a entry-boundary follow-ups: column-0 attribute lines attach to the
+  entry; column-0 lines inside open placeables continue only with a
+  continuation reason; attached comments detach when the entry's
+  pattern is invalid.
+- Proof hardening: the pattern cursor carries the source bound in its
+  subtype; the tree is reset through its counters instead of a
+  whole-record aggregate; redundant range checks on subtype-bounded
+  state were dropped. Zero build warnings.
+- Changed `Fluent.Pattern.Validate_Resource` precondition: adds
+  `Entries'Length < Natural'Last`, an environmental bound the prover
+  needs for the in-place tail shift (any allocatable entry table
+  satisfies it; no behaviour change).
+- Silver proof green: 1384 checks, 0 unproved, with the bounded
+  configuration (`--steps=100000 --timeout=120 --no-loop-unrolling`,
+  6 GiB address-space cap). CI now runs `scripts/prove.sh` (timestamped
+  log, peak-RSS sampling, resumable Why3 session) instead of a bare
+  `gnatprove` invocation.
+
 ## Unreleased (M1a — entry-level parser)
 
 - Added `Fluent.Syntax.Parse_Resource`: recursive-descent entry parser

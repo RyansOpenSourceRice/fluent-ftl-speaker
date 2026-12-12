@@ -8,7 +8,7 @@ project Tests is
    for Object_Dir use "../obj/tests";
    for Exec_Dir use "../bin";
    for Create_Missing_Dirs use "True";
-   for Main use ("test_m0.adb", "test_m1a.adb");
+   for Main use ("test_m0.adb", "test_m1a.adb", "test_m1b.adb");
 
    package Compiler is
       for Default_Switches ("Ada") use ("-gnat2022", "-gnatW8", "-O2");
