@@ -95,6 +95,49 @@
   The overflow is structural — §29 mandates the files — so the reason is
   recorded here rather than worked around.
 
+## M2a resolver
+
+- Ownership: `Bundle` copies the resource at `Create` (source bytes plus
+  the M1a entry table). No aliasing between the caller's parse buffers
+  and the bundle, at the cost of a few hundred KiB per bundle; the
+  fixed capacities are the documented contract, and over-capacity input
+  fails closed with a status instead of truncating. Measured with
+  GNAT 16: one bundle is ≈390 KiB (64 KiB source plus 128 entries of
+  ≈2.5 KiB), so an eight-bundle `Fluent.Resource` chain is ≈3 MiB;
+  declare chains at library level.
+- Resolution is a straight port of the reference structure: patterns
+  render into a caller sink, expressions evaluate to text/number/none,
+  and referenced patterns are materialised into a scratch sink so a
+  select or a function argument can consume them as a value. The
+  pattern trees live in a fixed array of `Max_Depth + 1` trees inside
+  the format call (≈150 KiB of stack per call); this follows the M1b
+  rule that a tree is never a long-lived object, and keeps the public
+  API free of a workspace parameter. Declare bundles at library level.
+- Cycles are tracked per *pattern span* rather than per entry, because
+  the value pattern and an attribute pattern of the same message are
+  distinct patterns in the reference; an attribute that references its
+  own message value is not a cycle.
+- Fatal conditions mirror the reference `RangeError`: more than 100
+  placeables or deeper than `Max_Depth` references abort the whole
+  format and return `{???}` with exactly one error. Cycles are not
+  fatal; they degrade the single reference to `{???}`.
+- Terms open a fresh parameter scope per reference and do not restore
+  the previous one, matching the reference `Scope.params` handling
+  (verified by the upstream nesting cases).
+- Number formatting is the en-US default shape only in M2a. The
+  reference formats through `Intl.NumberFormat`, which rounds the
+  decimal value with half-away-from-zero and trims trailing fraction
+  zeros; this implementation scales by 10^maximumFractionDigits on
+  `Long_Float` and promises exactness only where the scaled value fits
+  a 64-bit integer. `'Copy_Sign` is avoided because the Why3
+  translation lacks it (a prover crash, not a proof failure), so `-0`
+  formats as `0`. M2b widens the option surface.
+- Parser divergence: `@fluent/bundle@0.19.1` ships its own small parser,
+  which accepts a message attribute as a select selector; pinned
+  `fluent-syntax` (ours) rejects that with E0018. We follow the syntax
+  fixtures; the one affected upstream case is marked `rejected` in
+  `tests/parity/MATRIX.md`.
+
 ## Test harness
 
 - Suites live in a separate Alire crate (`tests/alire.toml`) pinned to

@@ -9,12 +9,15 @@
 Project Fluent (FTL) translation library in Ada — pure Ada, SPARK Silver,
 no host internationalization libraries.
 
-> **Status: pre-1.0, not production ready.** The FTL parser and pattern
-> AST (`Fluent.Syntax`, `Fluent.Pattern`) are complete and proof-clean.
-> The message resolver is being rebuilt against `@fluent/bundle@0.19.1`
-> parity; `Fluent.Bundle` and `Fluent.Resource` are still M0 placeholder
-> shapes, and locale services cover English only. The crate is not on
-> the Alire index yet, so treat the public API as unstable until 1.0.
+> **Status: pre-1.0, not production ready.** The FTL parser, pattern
+> AST, and the M2a resolver core are complete: message formatting with
+> variables, references, attributes, terms, selects, isolation, and
+> runtime functions matches `@fluent/bundle@0.19.1` for 170 of its 244
+> cases (`tests/parity/MATRIX.md`). `NUMBER` options and `DATETIME` are
+> the next increments; locale services cover English only, and
+> `Fluent.Resource` is still an exact-match placeholder. The crate is
+> not on the Alire index yet, so treat the public API as unstable
+> until 1.0.
 
 ## Install
 
@@ -62,9 +65,12 @@ resumes at the next entry. See `examples/` for runnable programs
   literals, variable/message/term references, function calls, and select
   expressions with variants; invalid patterns turn their entry into
   `Junk`. Complete for the M1 scope.
-- `Fluent.Bundle` — M0 placeholder: single-locale message table plus the
-  select-default contract (`Resolve_Select`). The resolver that formats
-  messages lands in M2.
+- `Fluent.Bundle` — single-locale bundle and resolver (`Create`,
+  `Format`, `Format_Attribute`, `Has_Message`, `Add_Function`,
+  `Set_Isolating`, `Set_Transform`): literals, variables, message/term
+  references, attributes, selects, isolation, and runtime functions
+  into a caller buffer with bounded, non-raising errors. `NUMBER`
+  options and `DATETIME` land in M2b/M2c.
 - `Fluent.Resource` — M0 placeholder: multi-bundle fallback chain
   (`Best_Match`, exact tag equality only). Locale negotiation semantics
   land in M3.

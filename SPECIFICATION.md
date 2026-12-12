@@ -13,10 +13,14 @@ Upstream conformance: `https://github.com/projectfluent/fluent`
 
 - `Fluent` — version constants (`Version_Major/Minor/Patch` = 0.1.0).
 - `Fluent.Errors` — `Error_Kind` (`None`, `Unknown_Message`,
-  `Unknown_Attribute`, `Unknown_Term`, `Missing_Variable`,
-  `Missing_Default_Variant`, `Cyclic_Reference`, `Parse_Error`,
-  `Unsupported_Construct`), `Format_Error` (Kind/Code/Line/Column),
-  `Max_Errors = 32`, `Error_List`.
+  `Unknown_Attribute`, `Unknown_Term`, `Unknown_Function`,
+  `Unknown_Variable`, `Missing_Value`, `Unsupported_Type`,
+  `Invalid_Option`, `Cyclic_Reference`, `Too_Large`, `Parse_Error`,
+  `Unsupported_Construct`); kinds mirror the reference error classes
+  (reference, type, range). `Format_Error` (Kind/Line/Column),
+  `Max_Errors = 32`, `Error_List`; `Error_State` is the bounded sink
+  (`Clear`, `Report`, `Has_Errors`), and `Report` drops overflow beyond
+  32 diagnostics.
 - `Fluent.Syntax` — `Max_Identifier_Length = 128`,
   `Max_Attributes_Per_Entry = 16`, `Max_Entries = 512`,
   `Max_Source_Length = 1_000_000`; `Entry_Kind`
@@ -47,13 +51,34 @@ Upstream conformance: `https://github.com/projectfluent/fluent`
 - `Fluent.Locale` — `Max_Locale_Tag_Length = 32`; `Locale_Tag`;
   `Make_Tag(Text)` (Pre `Text'Length <= 32` and `Text'First` bounded);
   `Plural_Category` (Zero/One/Two/Few/Many/Other); `Plural_Of(Tag, N)`
-  (M0: English-only `One` iff `N = ±1` else `Other`); `Tags_Equal`.
-- `Fluent.Bundle` — `Max_Messages = 64`, `Max_Message_Length = 1024`
-  (M0 stack-safe bounds; raised with heap design in M1/M2);
-  `Message_Slot`, `Message_Table`, `Bundle(Tag, Slots, Count)`;
-  `Empty_Bundle(Tag)`; `Resolve_Select(Selector, Keys, Has_Default,
-  Default_Index)` (Pre `Keys'Length <= 64` and default in range; M0: default
-  wins when present else `0` = render `{select}`).
+  (English-only `One` iff `N = ±1` else `Other`); `Plural_Of_Number`
+  (same rule for a real value: `1.0` is One, `1.5` is Other);
+  `Tags_Equal`. `Number_Options` (grouping, min/max fraction digits,
+  each 0 .. 15) and `Format_Number(Tag, Value, Options, Into, Length,
+  Ok)`: en-US shape (grouping every three digits, half-away-from-zero
+  rounding, trailing zeros trimmed to the minimum, `-0` keeps its
+  sign, `NaN`/`Infinity` refused). `Ok` is False when the value or the
+  options are outside the range that pure Ada can represent exactly.
+- `Fluent.Bundle` (M2a) — fixed capacities (`Max_Source = 65_536`,
+  `Max_Entries = 128`, `Max_Arguments = 32`, `Max_Argument_Text = 8_192`,
+  `Max_Output = 8_192`, `Max_Depth = 8`, `Max_Functions = 8`,
+  `Max_Call_Arguments = 8`). `Value` is a discriminated record
+  (`Text`, `Number` with literal precision, `None` with a fallback
+  token); `Argument` / `Argument_Array` are the caller's `$name`
+  bindings. `Bundle` owns a copy of the source and the entry table
+  (`Source`, `Source_Len`, `Entries`, `Count`), the locale tag, the
+  function registry, the isolation switch, and an optional text
+  transform. `Create(Tag, Source, Entries, Count, Into, Status)` copies
+  the resource (`Ok`, `Source_Too_Long`, `Too_Many_Entries`; no
+  truncation). `Format` / `Format_Attribute` render into a caller
+  buffer and append diagnostics to an `Error_State`
+  (Pre `Into'First = 1`, `Args'Length <= Max_Arguments`;
+  Post `Length <= Into'Length`). `Has_Message` /
+  `Has_Attribute`; `Add_Function` (bounded registry, later
+  registration with the same name replaces, `Ok` False for a null
+  handler or a name over 128 characters); `Set_Isolating`;
+  `Set_Transform`. `Fluent.Resource` remains the exact-match fallback
+  chain over bundles.
 - `Fluent.Resource` — `Max_Bundles = 8`; `Fallback_Chain`;
   `Empty_Chain`; `Best_Match(Chain, Tag)` (Post `Result <= Chain.Count`;
   exact tag match else first bundle else `0`).
@@ -80,8 +105,8 @@ Upstream conformance: `https://github.com/projectfluent/fluent`
   verified input-by-input against the reference): string literals keep
   escapes raw (no decode); function names are uppercase-led; term
   attributes are invalid in placeables (selector-only); plain message
-  references are invalid as selectors; term selectors are valid only as
-  `.attr()`-style with an attribute and no/empty args; trailing commas
+  references are invalid as selectors; term selectors are valid only
+  with an attribute (`.attr`/`.attr(...)`, arguments allowed); trailing commas
   are accepted in calls; named arguments cannot duplicate or follow a
   positional; line breaks are allowed before `(` and before `:` in
   named args; a lone CR is content, not a line break (LF or CRLF only).
@@ -94,10 +119,45 @@ Upstream conformance: `https://github.com/projectfluent/fluent`
   sheds up to that many spaces while parsing. Trailing whitespace
   (breaks, spaces, tabs) is stripped at value end. A stray `}` at
   pattern top level is invalid; blank-line whitespace is dropped.
-- Resolution never raises: unknown message/attribute/term, missing variable,
-  missing `*` default, and cycles render as locale-appropriate fallback
-  (`{id}`, `{select}`, etc.) with a `Format_Error` value for inspection.
-- Fallback M0: exact BCP-47 equality; M2 adds prefix fallback
+- Resolution never raises (M2a, reference semantics): expressions
+  evaluate to text, a number, or `None`; `None` renders `{fallback}`
+  (`{$var}`, `{id}`, `{id.attr}`, `{-term}`, `{FUNC()}`, `{???}` for a
+  lost selector). Unknown message/term/attribute/function/variable
+  report their reference kind; a message with no value reports
+  `Missing_Value`; unsupported function arguments or builtin types
+  report `Unsupported_Type`; no default variant reports
+  `Invalid_Option` and yields `{???}`; cycles report
+  `Cyclic_Reference` (tracked per pattern span, so an attribute that
+  references its own message value is not a cycle); expansion beyond
+  100 placeables or `Max_Depth` references reports `Too_Large` and
+  collapses the whole result to `{???}` (the reference's fatal
+  `RangeError`). Errors accumulate in the caller's sink and are never
+  cleared by the formatter.
+- Isolation (M2a): with `Set_Isolating (True)` (the default), every
+  placeable is wrapped in FSI/PDI when its pattern has more than one
+  element, including nested referenced patterns; a single-placeable
+  pattern is not isolated.
+- Terms (M2a): every term reference opens a fresh parameter scope.
+  Named arguments of the call bind `$name` inside the term; positional
+  arguments are evaluated and discarded; unbound `$name` inside a term
+  is `None` without an error; the previous term scope is not restored
+  after the reference (reference behaviour).
+- Selects (M2a): a text selector matches identifier keys by equality;
+  a number selector matches numeric keys by value and identifier keys
+  by the locale's plural category; otherwise the `*` variant wins;
+  with no `*`, `Invalid_Option` and `{???}`.
+- Number formatting (M2a): number literals keep their literal
+  precision as minimum fraction digits, and the default maximum is
+  three (raised to the minimum when it is larger); variables use the
+  caller's precision and the same default. The en-US shape is
+  grouping, half-away-from-zero rounding, and trailing-zero trimming.
+- Parser scope (M2a): selection is judged by the pinned
+  `fluent-syntax` fixtures. The upstream bundle's own parser is laxer
+  (it accepts a message attribute as a selector, E0018 in
+  `fluent-syntax`); that single upstream case is recorded as a
+  documented divergence in `tests/parity/MATRIX.md`, and the entry is
+  Junk here.
+- Fallback M0: exact BCP-47 equality; M3 adds prefix fallback
   (`fr-CA → fr → en-US`) and resource loading.
 
 ## 3. Milestones
@@ -111,8 +171,13 @@ Upstream conformance: `https://github.com/projectfluent/fluent`
   structural AST-vs-JSON comparison (39/39 upstream fixtures byte-identical);
   invalid patterns become Junk; discontinued variant-list syntax
   explicitly rejected.
-- M2: resolver (literals, variables `$x`, references, terms `-t`,
-  `NUMBER`/`DATETIME`, select, attributes); `fluent-bundle` parity.
+- M2a (done): resolver core — literals, variables, message/term
+  references, attributes, terms with parameter scopes, selects and
+  plural-category matching, isolation, runtime functions, transforms,
+  bounded expansion and cycles; 170 of 244 upstream cases green, with
+  the remainder scheduled (M2b/M2c) or recorded as Ada-equivalent.
+- M2b: `NUMBER` option surface and the `Intl.NumberFormat` cases.
+- M2c: `DATETIME`, Temporal-shaped values, vendored zone rules.
 - M3: CLDR plural subset + `langneg`/`fallback` parity vs `Intl.*` goldens.
 
 ## 4. Non-goals (M1a)

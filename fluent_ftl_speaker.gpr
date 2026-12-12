@@ -11,7 +11,7 @@ project Fluent_Ftl_Speaker is
 
    for Library_Name use "fluent_ftl_speaker";
    for Library_Kind use "static";
-   for Library_Version use Project'Library_Name & ".so.0.1.0";
+   for Library_Version use Project'Library_Name & ".so.0.2.0";
    for Source_Dirs use ("src");
    for Object_Dir use "obj";
    for Library_Dir use "lib";

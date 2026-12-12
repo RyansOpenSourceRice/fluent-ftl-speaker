@@ -8,7 +8,7 @@ package Fluent
 is
 
    Version_Major : constant := 0;
-   Version_Minor : constant := 1;
+   Version_Minor : constant := 2;
    Version_Patch : constant := 0;
 
 end Fluent;

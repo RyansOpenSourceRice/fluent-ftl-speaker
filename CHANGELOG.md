@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.2.0 (M2a — resolver core)
+
+- Added `Fluent.Bundle` as a real resolver: `Create` copies a parsed
+  resource into bounded storage; `Format`/`Format_Attribute` render
+  text, number literals (with literal precision), `$variables`,
+  message and attribute references, terms with fresh parameter scopes,
+  select expressions (value match, then plural category), nested
+  placeables, and runtime functions registered with `Add_Function`.
+  Isolation (`Set_Isolating`) and a text transform (`Set_Transform`)
+  match the reference behaviour; errors are values appended to an
+  `Error_State`, never raised.
+- Expansion is bounded: more than 100 placeables or eight reference
+  levels report `Too_Large` and collapse the result to `{???}`, the
+  reference's fatal `RangeError`; cycles are detected per pattern span
+  and degrade only the offending reference.
+- Added `Fluent.Locale.Format_Number` (en-US default shape, `NaN`/
+  infinity refused) and `Plural_Of_Number`; added
+  `Fluent.Errors.Error_State` with `Clear`/`Report`; renamed the
+  unknown-variable kind and added function/type/range kinds.
+- Parity: `tests/parity/MATRIX.md` records 170 of 244
+  `@fluent/bundle@0.19.1` cases green, 34 scheduled for DATETIME, 14
+  for the `NUMBER` option surface, 12 locale-bound, 13 Ada-equivalent,
+  1 documented parser divergence (message attribute as selector,
+  E0018).
+- `Fluent.Pattern` accepts attributed term calls as selectors
+  (`-term.attr(arg: …) ->`), matching the fixtures.
+- Version moved to 0.2.0.
+
 ## Unreleased (test harness — AUnit)
 
 - Tests moved to AUnit 26.0.0 in a separate test-only Alire crate
