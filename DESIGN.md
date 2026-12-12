@@ -139,6 +139,12 @@
   fixtures; the one affected upstream case is marked `rejected` in
   `tests/parity/MATRIX.md`.
 
+- Packaging: `gnatprove` is declared in the root manifest so
+  `alr exec -- gnatprove` resolves in CI. It is a development tool, not
+  a runtime need; before 1.0 it moves to a prove-only manifest so
+  consumers do not install it. `aunit` is already confined to the test
+  crate.
+
 ## Test harness
 
 - Suites live in a separate Alire crate (`tests/alire.toml`) pinned to
