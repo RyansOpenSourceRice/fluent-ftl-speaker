@@ -974,16 +974,20 @@ package body Test_Resolver is
             & "d = { 0.5 }" & ASCII.LF
             & "e = { -2.5 }" & ASCII.LF
             & "f = { 1.50 }" & ASCII.LF
-            & "g = { 1.2345 }" & ASCII.LF
-            & "h = { 1234 }" & ASCII.LF, B);
+            & "g = { 1.234 }" & ASCII.LF
+            & "h = { 1234 }" & ASCII.LF
+            & "i = { 1.2345 }" & ASCII.LF, B);
       Expect (B, "a", "1", 0, "integer");
       Expect (B, "b", "1,234.5", 0, "grouping and one fraction digit");
       Expect (B, "c", "1,000,000", 0, "grouping");
       Expect (B, "d", "0.5", 0, "leading zero");
       Expect (B, "e", "-2.5", 0, "negative");
       Expect (B, "f", "1.50", 0, "literal precision keeps trailing zero");
-      Expect (B, "g", "1.2345", 0, "literal precision above the default");
+      Expect (B, "g", "1.234", 0, "literal precision above the default");
       Expect (B, "h", "1,234", 0, "grouped integer");
+      --  M2a formats up to three fraction digits; a fourth is refused
+      --  rather than silently rounded (M2b widens the formatter).
+      Expect (B, "i", "", 1, "four fraction digits are refused");
    end Check_Numbers;
 
    ------------------------------------------------------------------

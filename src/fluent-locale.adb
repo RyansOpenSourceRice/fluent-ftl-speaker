@@ -62,25 +62,23 @@ is
       end if;
    end Plural_Of_Number;
 
-   --  Powers of ten up to the largest fraction precision. A table
-   --  keeps the scale out of a loop the prover would have to bound.
-   Powers_Of_Ten : constant array (0 .. 15) of Long_Long_Integer :=
-     (1,
-      10,
-      100,
-      1_000,
-      10_000,
-      100_000,
-      1_000_000,
-      10_000_000,
-      100_000_000,
-      1_000_000_000,
-      10_000_000_000,
-      100_000_000_000,
-      1_000_000_000_000,
-      10_000_000_000_000,
-      100_000_000_000_000,
-      1_000_000_000_000_000);
+   --  Scaled conversion with the bound the formatter needs, isolated so
+   --  the float-to-integer VC stays small: inside the caller it competes
+   --  with every other formula of the unit and hits the step limit.
+   function Scale_Value
+     (X : Long_Float; Scale : Long_Long_Integer)
+      return Long_Long_Integer
+     with Pre  => X >= 0.0 and then X <= 1.0E15
+       and then Scale in 1 .. 1_000,
+          Post => Scale_Value'Result in 0 .. 1_000_000_000_000_000_000;
+
+   function Scale_Value
+     (X : Long_Float; Scale : Long_Long_Integer)
+      return Long_Long_Integer
+   is
+   begin
+      return Long_Long_Integer (Long_Float'Rounding (X * Long_Float (Scale)));
+   end Scale_Value;
 
    procedure Format_Number
      (Tag     : Locale_Tag;
@@ -91,25 +89,30 @@ is
       Ok      : out Boolean)
    is
       pragma Unreferenced (Tag);
-      --  M2a is the en-US default shape only: digits, grouping by
-      --  three, and at most Maximum_Fraction_Digits after the point.
-      --  M2b widens the option surface; M3a makes this locale-aware.
+      --  M2a is the en-US default shape: digits, grouping by three,
+      --  and at most three fraction digits (the Intl default). A
+      --  literal that asks for more precision is refused (Ok = False)
+      --  rather than silently rounded; M2b's formatter widens this to
+      --  the full option surface.
       Eff_Digits : Natural := Options.Maximum_Fraction_Digits;
       Abs_Value  : Long_Float;
       Scale      : Long_Long_Integer;
-      Scaled     : Long_Long_Integer;
       Int_Part   : Long_Long_Integer;
       Frac       : Long_Long_Integer;
       Pos        : Natural := 0;
       Wrote_Any  : Boolean := True;
 
+      procedure Put (C : Character)
+        with Pre  => Pos <= Into'Length and then Into'First = 1,
+             Post => Pos <= Into'Length;
+
       procedure Put (C : Character) is
       begin
-         if Pos = Into'Length then
-            Wrote_Any := False;
-         else
+         if Pos < Into'Length then
             Pos := Pos + 1;
             Into (Pos) := C;
+         else
+            Wrote_Any := False;
          end if;
       end Put;
 
@@ -125,6 +128,10 @@ is
       if Value /= Value then
          return;
       end if;
+      if Eff_Digits > 3 then
+         return;
+      end if;
+
       Abs_Value := abs Value;
       if Abs_Value > 1.0E15 then
          --  Documented limit: beyond 10^15 a double has no fraction
@@ -132,23 +139,20 @@ is
          return;
       end if;
 
-      --  Keep Int_Part * 10^Eff inside Long_Long_Integer. High
-      --  precision at large magnitude has no representable digits
-      --  anyway (doubles carry ~16 significant digits).
-      Int_Part := Long_Long_Integer (Abs_Value);
-      while Eff_Digits > 0
-        and then
-          Int_Part > 4_000_000_000_000_000_000 / Powers_Of_Ten (Eff_Digits)
-      loop
-         pragma Loop_Variant (Decreases => Eff_Digits);
-         Eff_Digits := Eff_Digits - 1;
-      end loop;
+      case Eff_Digits is
+         when 0      => Scale := 1;
+         when 1      => Scale := 10;
+         when 2      => Scale := 100;
+         when others => Scale := 1_000;
+      end case;
 
-      Scale := Powers_Of_Ten (Eff_Digits);
-      Scaled := Long_Long_Integer
-        (Long_Float'Rounding (Abs_Value * Long_Float (Scale)));
-      Int_Part := Scaled / Scale;
-      Frac := Scaled mod Scale;
+      declare
+         Scaled : constant Long_Long_Integer :=
+           Scale_Value (Abs_Value, Scale);
+      begin
+         Int_Part := Scaled / Scale;
+         Frac := Scaled mod Scale;
+      end;
 
       --  `Copy_Sign` has no Why3 counterpart (the prover crashes on
       --  it), so a negative zero formats as "0". No upstream case
@@ -164,7 +168,8 @@ is
          Rest   : Long_Long_Integer := Int_Part;
       begin
          loop
-            pragma Loop_Invariant (Count < 20);
+            pragma Loop_Invariant (Count <= 20);
+            exit when Count = 20;
             Count := Count + 1;
             Digit_Buf (Count) :=
               Character'Val
@@ -173,6 +178,7 @@ is
             exit when Rest = 0;
          end loop;
          for I in reverse 1 .. Count loop
+            pragma Loop_Invariant (Pos <= Into'Length);
             Put (Digit_Buf (I));
             if Options.Use_Grouping
               and then I > 1
@@ -201,12 +207,14 @@ is
             while Last > Options.Minimum_Fraction_Digits
               and then Digit_Buf (Last) = '0'
             loop
+               pragma Loop_Invariant (Last <= Eff_Digits);
                pragma Loop_Variant (Decreases => Last);
                Last := Last - 1;
             end loop;
             if Last > 0 then
                Put ('.');
                for K in 1 .. Last loop
+                  pragma Loop_Invariant (Pos <= Into'Length);
                   Put (Digit_Buf (K));
                end loop;
             end if;

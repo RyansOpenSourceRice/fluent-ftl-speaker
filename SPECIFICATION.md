@@ -57,8 +57,11 @@ Upstream conformance: `https://github.com/projectfluent/fluent`
   each 0 .. 15) and `Format_Number(Tag, Value, Options, Into, Length,
   Ok)`: en-US shape (grouping every three digits, half-away-from-zero
   rounding, trailing zeros trimmed to the minimum, `-0` keeps its
-  sign, `NaN`/`Infinity` refused). `Ok` is False when the value or the
-  options are outside the range that pure Ada can represent exactly.
+  sign, `NaN`/`Infinity` refused). M2a formats at most three fraction
+  digits (the `Intl.NumberFormat` default); a request for more
+  precision is refused (`Ok` False) rather than silently rounded, and
+  M2b widens the formatter. `Ok` is also False for values outside the
+  representable range.
 - `Fluent.Bundle` (M2a) — fixed capacities (`Max_Source = 65_536`,
   `Max_Entries = 128`, `Max_Arguments = 32`, `Max_Argument_Text = 8_192`,
   `Max_Output = 8_192`, `Max_Depth = 8`, `Max_Functions = 8`,

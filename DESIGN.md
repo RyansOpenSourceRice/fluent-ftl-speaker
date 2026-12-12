@@ -128,9 +128,12 @@
   reference formats through `Intl.NumberFormat`, which rounds the
   decimal value with half-away-from-zero and trims trailing fraction
   zeros; this implementation scales by 10^fractionDigits on
-  `Long_Float`, reduces the fraction digits when the magnitude would
-  push the scaled value out of 64 bits (a double carries ~16
-  significant digits anyway), and refuses magnitudes above 10^15. `'Copy_Sign` is avoided because the Why3
+  `Long_Float` with a literal scale (1, 10, 100, 1000), so the product
+  stays inside 64 bits for values up to 10^15. M2a therefore formats at
+  most three fraction digits, the Intl default; a literal that asks for
+  more precision is refused with `Ok = False` and the caller reports
+  `Invalid_Option`, instead of silently rounding. M2b replaces this
+  with a decimal formatter that carries the full option surface. `'Copy_Sign` is avoided because the Why3
   translation lacks it (a prover crash, not a proof failure), so `-0`
   formats as `0`. M2b widens the option surface.
 - Parser divergence: `@fluent/bundle@0.19.1` ships its own small parser,

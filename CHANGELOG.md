@@ -15,8 +15,9 @@
   levels report `Too_Large` and collapse the result to `{???}`, the
   reference's fatal `RangeError`; cycles are detected per pattern span
   and degrade only the offending reference.
-- Added `Fluent.Locale.Format_Number` (en-US default shape, `NaN`/
-  infinity refused) and `Plural_Of_Number`; added
+- Added `Fluent.Locale.Format_Number` (en-US default shape, up to
+  three fraction digits, `NaN`/infinity and higher precision refused)
+  and `Plural_Of_Number`; added
   `Fluent.Errors.Error_State` with `Clear`/`Report`; renamed the
   unknown-variable kind and added function/type/range kinds.
 - Parity: `tests/parity/MATRIX.md` records 170 of 244
