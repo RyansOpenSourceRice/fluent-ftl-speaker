@@ -22,8 +22,15 @@ package body Fluent.Pattern with SPARK_Mode => On is
       Valid  : out Boolean)
    is
       --  Cursor over Source (absolute indices, matching span space).
-      Pos  : Positive := Span.First;
-      Last : Natural := Span.Last;
+      --  The subtype carries the source bound so one-past-the-end
+      --  arithmetic is in range by construction instead of being
+      --  inferred at every use: Parse_Pattern's precondition caps
+      --  Source'Length, so any Span.Last is at most
+      --  Max_Source_Length and Last + 1 fits.
+      subtype Cursor is Positive
+        range 1 .. Syntax.Max_Source_Length + 2;
+      Pos  : Cursor := Span.First;
+      Last : constant Cursor := Span.Last;
 
       --  Common indent stripped from continuation lines. Computed
       --  over non-blank continuation lines before parsing.
@@ -44,8 +51,6 @@ package body Fluent.Pattern with SPARK_Mode => On is
       procedure Parse_Inline_Expression
         (Expr_Id : out Natural; Ok : out Boolean; Depth : Natural);
 
-      function At_End return Boolean is (Pos > Last);
-
       function Is_Id_Start (C : Character) return Boolean is
         ((C in 'a' .. 'z') or else (C in 'A' .. 'Z'));
 
@@ -60,10 +65,24 @@ package body Fluent.Pattern with SPARK_Mode => On is
         (Is_Digit (C) or else (C in 'a' .. 'f')
          or else (C in 'A' .. 'F'));
 
+      --  Facts every Source-reading local helper needs. A local
+      --  subprogram with a contract is analyzed separately from its
+      --  call context, so the enclosing precondition does not reach
+      --  it; repeating the bounds here keeps the index checks inside.
+      function Have_Source return Boolean is
+        (Source'First = 1
+         and then Source'Length <= Syntax.Max_Source_Length
+         and then Syntax.Is_Present (Span)
+         and then Last <= Source'Last
+         and then Pos in Span.First .. Last + 1);
+
       --  Function names are uppercase-led ([A-Z][A-Z0-9_-]*);
       --  anything else in callee position is invalid.
       function Valid_Function_Name (Id : Syntax.Text_Span) return Boolean
-      with Pre => Syntax.Is_Present (Id) and then Id.Last <= Source'Last
+      with Pre => Have_Source
+        and then Syntax.Is_Present (Id)
+        and then Id.First >= Span.First
+        and then Id.Last <= Span.Last
       is
       begin
          if not Syntax.Is_Present (Id) then
@@ -116,11 +135,12 @@ package body Fluent.Pattern with SPARK_Mode => On is
       end At_Break;
 
       function At_Line_End return Boolean is
-        (Pos <= Last and then At_Break (Pos));
+        (Pos <= Last and then At_Break (Pos))
+      with Pre => Have_Source;
 
       --  Consume one line break (CRLF as a unit).
       procedure Consume_Line_End
-      with Pre => At_Break (Pos)
+      with Pre => Have_Source and then At_Break (Pos)
       is
       begin
          if Source (Pos) = ASCII.CR then
@@ -163,7 +183,7 @@ package body Fluent.Pattern with SPARK_Mode => On is
       with Post => (if Ok then Id = Tree.Element_Count)
       is
       begin
-         if Tree.Element_Count >= Max_Elements then
+         if Tree.Element_Count = Max_Elements then
             Ok := False;
             Id := 0;
          else
@@ -179,7 +199,7 @@ package body Fluent.Pattern with SPARK_Mode => On is
       with Post => (if Ok then Id = Tree.Expression_Count)
       is
       begin
-         if Tree.Expression_Count >= Max_Expressions then
+         if Tree.Expression_Count = Max_Expressions then
             Ok := False;
             Id := 0;
          else
@@ -195,7 +215,7 @@ package body Fluent.Pattern with SPARK_Mode => On is
       with Post => (if Ok then Id = Tree.Variant_Count)
       is
       begin
-         if Tree.Variant_Count >= Max_Variants then
+         if Tree.Variant_Count = Max_Variants then
             Ok := False;
             Id := 0;
          else
@@ -211,7 +231,7 @@ package body Fluent.Pattern with SPARK_Mode => On is
       with Post => (if Ok then Id = Tree.Argument_Count)
       is
       begin
-         if Tree.Argument_Count >= Max_Arguments then
+         if Tree.Argument_Count = Max_Arguments then
             Ok := False;
             Id := 0;
          else
@@ -225,7 +245,7 @@ package body Fluent.Pattern with SPARK_Mode => On is
       --  Append one decoded character to the text pool.
       procedure Pool_Put (C : Character; Ok : out Boolean) is
       begin
-         if Tree.Pool_Used >= Max_Pooled_Text then
+         if Tree.Pool_Used = Max_Pooled_Text then
             Ok := False;
          else
             Tree.Pool_Used := Tree.Pool_Used + 1;
@@ -238,7 +258,8 @@ package body Fluent.Pattern with SPARK_Mode => On is
       --  bound ( over-long identifiers fail instead of truncating).
       procedure Scan_Identifier
         (Id : out Syntax.Text_Span; Ok : out Boolean)
-      with Post => (if Ok then Syntax.Is_Present (Id)
+      with Pre => Have_Source,
+        Post => (if Ok then Syntax.Is_Present (Id)
                     and then Id.Last <= Span.Last)
       is
          First : constant Positive := Pos;
@@ -266,7 +287,8 @@ package body Fluent.Pattern with SPARK_Mode => On is
       --  so "12a" and "1.2.3" fail instead of truncating.
       procedure Scan_Number
         (Id : out Syntax.Text_Span; Ok : out Boolean)
-      with Post => (if Ok then Syntax.Is_Present (Id)
+      with Pre => Have_Source,
+        Post => (if Ok then Syntax.Is_Present (Id)
                     and then Id.Last <= Span.Last)
       is
          First : constant Positive := Pos;
@@ -392,7 +414,8 @@ package body Fluent.Pattern with SPARK_Mode => On is
          Arg_Count : out Natural;
          Ok        : out Boolean;
          Depth     : Natural)
-      with Post => (if Ok then First_Arg <= Max_Arguments
+      with Pre => Have_Source,
+        Post => (if Ok then First_Arg <= Max_Arguments
                     and then Arg_Count <= Max_Arguments);
 
       procedure Parse_Call_Arguments
@@ -432,7 +455,9 @@ package body Fluent.Pattern with SPARK_Mode => On is
          procedure Name_Seen_Before
            (Want : Syntax.Text_Span;
             Seen : out Boolean)
-         with Pre => Syntax.Is_Present (Want)
+         with Pre => Have_Source
+           and then Syntax.Is_Present (Want)
+           and then Want.First >= Span.First
            and then Want.Last <= Span.Last
          is
          begin
@@ -490,8 +515,6 @@ package body Fluent.Pattern with SPARK_Mode => On is
             Arg_Count := A_Count;
             for K in 1 .. A_Count loop
                pragma Loop_Invariant (K in 1 .. A_Count);
-               pragma Loop_Invariant
-                 (Tree.Argument_Ref_Count in 0 .. Max_Arguments);
                Tree.Argument_Refs (Tree.Argument_Ref_Count + K) :=
                  A_Idx (K);
             end loop;
@@ -505,7 +528,7 @@ package body Fluent.Pattern with SPARK_Mode => On is
          if Depth >= Max_Parse_Depth then
             return;
          end if;
-         if Tree.Argument_Count >= Max_Arguments then
+         if Tree.Argument_Count = Max_Arguments then
             return;
          end if;
          Pos := Pos + 1;  --  opening paren (caller verified)
@@ -714,8 +737,6 @@ package body Fluent.Pattern with SPARK_Mode => On is
              end if;
              for K in 1 .. V_Count loop
                 pragma Loop_Invariant (K in 1 .. V_Count);
-                pragma Loop_Invariant
-                  (Tree.Variant_Ref_Count in 0 .. Max_Variants);
                 Tree.Variant_Refs (Tree.Variant_Ref_Count + K) :=
                   V_Idx (K);
              end loop;
@@ -747,9 +768,6 @@ package body Fluent.Pattern with SPARK_Mode => On is
             end if;
             First := Tree.Element_Ref_Count + 1;
             for K in 1 .. N loop
-               pragma Loop_Invariant (K in 1 .. N);
-               pragma Loop_Invariant
-                 (Tree.Element_Ref_Count in 0 .. Max_Elements);
                Tree.Element_Refs (Tree.Element_Ref_Count + K) :=
                  Scratch (K);
             end loop;
@@ -1359,7 +1377,7 @@ package body Fluent.Pattern with SPARK_Mode => On is
          if Depth >= Max_Parse_Depth then
             return;
          end if;
-         if Tree.Element_Count >= Max_Elements then
+         if Tree.Element_Count = Max_Elements then
             return;
          end if;
           --  Leading blank lines are structural, not text. Unlike
@@ -1556,19 +1574,23 @@ package body Fluent.Pattern with SPARK_Mode => On is
 
 
    begin
-      Tree :=
-        (Elements          => [others => (others => <>)],
-         Element_Count     => 0, Expressions => [others => (others => <>)],
-         Expression_Count  => 0, Variants => [others => (others => <>)],
-         Variant_Count     => 0, Arguments => [others => (others => <>)],
-         Argument_Count    => 0, Element_Refs => [others => 0],
-         Element_Ref_Count => 0, Variant_Refs => [others => 0],
-         Variant_Ref_Count => 0, Argument_Refs => [others => 0],
-         Argument_Ref_Count => 0, Pool => [others => ' '], Pool_Used => 0,
-         First_Root_Element => 0, Root_Element_Count => 0);
+      --  Reset the pool counters explicitly: Tree is an out parameter
+      --  and Validate_Resource reuses one tree across entries, so the
+      --  slots must start at zero without a whole-record aggregate
+      --  (the aggregate is prover poison). Slots are written before
+      --  they are referenced, so only the counters need clearing.
+      Tree.Element_Count := 0;
+      Tree.Expression_Count := 0;
+      Tree.Variant_Count := 0;
+      Tree.Argument_Count := 0;
+      Tree.Element_Ref_Count := 0;
+      Tree.Variant_Ref_Count := 0;
+      Tree.Argument_Ref_Count := 0;
+      Tree.Pool_Used := 0;
+      Tree.First_Root_Element := 0;
+      Tree.Root_Element_Count := 0;
       Valid := False;
       Pos := Span.First;
-      Last := Span.Last;
       Brace_Depth := 0;
       declare
          Root_Scratch : Element_Ref_Array := [others => 0];
@@ -1589,8 +1611,6 @@ package body Fluent.Pattern with SPARK_Mode => On is
             Tree.Root_Element_Count := Root_N;
             for K in 1 .. Root_N loop
                pragma Loop_Invariant (K in 1 .. Root_N);
-               pragma Loop_Invariant
-                 (Tree.Element_Ref_Count in 0 .. Max_Elements);
                Tree.Element_Refs (Tree.Element_Ref_Count + K) :=
                  Root_Scratch (K);
             end loop;
@@ -1605,13 +1625,22 @@ package body Fluent.Pattern with SPARK_Mode => On is
       Entries : in out Syntax.Entry_Array;
       Count   : in out Natural)
    is
+      --  Facts the contracted helpers need: they are analyzed apart
+      --  from this body, so the enclosing precondition does not reach
+      --  them.
+      function Bounds_Ok return Boolean is
+        (Source'First = 1
+         and then Source'Length <= Syntax.Max_Source_Length
+         and then Entries'Length < Natural'Last);
+
       --  Line/column of a source index (1-based columns).
       procedure Position_Of
         (Target      : Positive;
          Line        : out Natural;
          Column      : out Natural;
          Line_Begin  : out Natural)
-      with Pre => Target in Source'First .. Source'Last + 1
+      with Pre => Bounds_Ok
+        and then Target in Source'First .. Source'Last + 1
       is
          L : Natural := 1;
          B : Positive := Source'First;
@@ -1643,7 +1672,9 @@ package body Fluent.Pattern with SPARK_Mode => On is
       --  Source_Span covering a text span's first through last
       --  line (1-based columns).
       function Span_Of (Text : Syntax.Text_Span) return Syntax.Source_Span
-      with Pre => Syntax.Is_Present (Text)
+      with Pre => Bounds_Ok
+        and then Syntax.Is_Present (Text)
+        and then Text.First >= Source'First
         and then Text.Last <= Source'Last
       is
          FL, FC, FB : Natural := 0;
@@ -1659,7 +1690,8 @@ package body Fluent.Pattern with SPARK_Mode => On is
       Valid  : Boolean;
 
       procedure Junk_Entry (K : Positive; With_Split : out Boolean)
-      with Pre => K in 1 .. Count
+      with Pre => Bounds_Ok
+        and then K in 1 .. Count
         and then Entries (K).Kind in Syntax.Message_Kind
       is
          Has_Comment : constant Boolean :=
@@ -1670,8 +1702,9 @@ package body Fluent.Pattern with SPARK_Mode => On is
          --  Source'Last + 1 when line N does not exist. Lines break
          --  on LF (CRLF counts once), matching Syntax line numbers.
          function Line_Offset (N : Positive) return Natural
-         with Post => Line_Offset'Result in Source'First
-           .. Source'Last + 1
+         with Pre => Bounds_Ok,
+           Post => Line_Offset'Result in Source'First
+             .. Source'Last + 1
          is
             Off : Natural := Source'First;
             L   : Natural := 1;

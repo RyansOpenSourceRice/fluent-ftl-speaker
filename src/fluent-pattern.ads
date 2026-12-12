@@ -187,6 +187,9 @@ is
    --  detaches into its own Comment entry ahead of the junk when the
    --  table has room; when the table is full the entry still becomes
    --  Junk and the comment is dropped. Counts only grow.
+   --  Entries'Length < Natural'Last is an environmental bound the
+   --  prover needs for the in-place tail shift; any allocatable entry
+   --  table satisfies it.
    procedure Validate_Resource
      (Source  : String;
       Entries : in out Syntax.Entry_Array;
@@ -195,6 +198,7 @@ is
        Pre => Source'First = 1
          and then Source'Length <= Syntax.Max_Source_Length
          and then Entries'First = 1
+         and then Entries'Length < Natural'Last
          and then Count <= Entries'Length,
        Post => Count >= Count'Old
          and then Count <= Entries'Length;
