@@ -54,11 +54,15 @@ is
 
    --  Hard line ending at Pos: LF, CRLF, or EOF. A lone CR is content,
    --  except a CR at EOF which ends the line (stripped).
-   function At_Hard_EOL (Source : String; Pos : Natural; Len : Len_Bound) return Boolean
-   is (Pos > Len
-       or else Source (Pos) = ASCII.LF
-       or else (Source (Pos) = ASCII.CR
-                and then (Pos = Len or else Source (Pos + 1) = ASCII.LF)))
+   function At_Hard_EOL (Source : String; Pos : Natural; Len : Len_Bound) return Boolean is
+     (Pos > Len
+      or else Source (Pos) = ASCII.LF
+      or else (Source (Pos) = ASCII.CR
+               and then Pos < Len
+               and then Source (Pos + 1) = ASCII.LF))
+   --  A lone CR is content, not a line break (matches the reference:
+   --  trailing lone CRs belong to the value, and the M1b pattern
+   --  parser treats them as text).
      with Pre => Source'First = 1
        and then Source'Length = Len
        and then Pos in 1 .. Len + 1;
@@ -209,6 +213,7 @@ is
                and then Line_Start = Pos
                and then Line_Start <= Pos
                and then Line >= 1
+               and then Line >= Line'Old
       is
       begin
          if E > Len then
@@ -354,6 +359,10 @@ is
       --  Consume the non-blank line at Pos into Span, updating End_Line /
       --  End_Col and scanning brace depth over the whole line. Tolerant of
       --  blank lines (yields an absent span); callers only pass content.
+      --  The span starts at Pos even mid-indent: M1b needs the original
+      --  indentation for its common-indent rule (same-line spaces after
+      --  '=' are already skipped by callers, so only continuation
+      --  indents are newly kept).
       procedure Consume_Content_Line
         (Span     : in out Text_Span;
          Depth    : in out Depth_Count;
@@ -370,15 +379,10 @@ is
                and then Line_Start in 1 .. Len + 1
                and then Line_Start <= Pos
       is
-         P2 : Natural := Pos;
-         E  : Natural;
+         E : Natural;
       begin
-         while P2 <= Len and then Source (P2) = ' ' loop
-            pragma Loop_Invariant (P2 in Pos .. Len);
-            P2 := P2 + 1;
-         end loop;
          if not Is_Present (Span) then
-            Span.First := P2;
+            Span.First := Pos;
          end if;
          E := Line_Ends_At (Source, Pos, Len);
          Span.Last := E - 1;
@@ -434,6 +438,58 @@ is
                  or else C = ASCII.NUL;
             else
                exit when Source (Pos) = '#';
+               --  An unindented column-0 line needs a continuation
+               --  reason: an open call paren or variant-list bracket
+               --  (tracked below), or a structural opener/closer.
+               --  Anything else (text, new entries, attributes)
+               --  ends the span here instead of joining it.
+               if Source (Pos) /= ' ' then
+                  declare
+                     Parens   : Natural := 0;
+                     Brackets : Natural := 0;
+                     P        : Natural;
+                     Is_Arrow : Boolean := False;
+                  begin
+                     if Is_Present (Span) and then Span.First < Pos then
+                        P := Span.First;
+                        while P < Pos and then P <= Len loop
+                           pragma Loop_Invariant (P in Span.First .. Pos);
+                           pragma Loop_Invariant (Parens <= P);
+                           pragma Loop_Invariant (Brackets <= P);
+                           pragma Loop_Variant (Increases => P);
+                           if Source (P) = '(' then
+                              Parens := Parens + 1;
+                           elsif Source (P) = ')' then
+                              if Parens > 0 then
+                                 Parens := Parens - 1;
+                              end if;
+                           elsif Source (P) = '[' then
+                              Brackets := Brackets + 1;
+                           elsif Source (P) = ']' then
+                              if Brackets > 0 then
+                                 Brackets := Brackets - 1;
+                              end if;
+                           end if;
+                           P := P + 1;
+                        end loop;
+                     end if;
+                     if Parens = 0 and then Brackets = 0 then
+                        Is_Arrow :=
+                          Source (Pos) = '-'
+                          and then Pos < Len
+                          and then Source (Pos + 1) = '>';
+                        if not Is_Arrow
+                          and then Source (Pos) /= '{'
+                          and then Source (Pos) /= '}'
+                          and then Source (Pos) /= '['
+                          and then Source (Pos) /= '*'
+                          and then Source (Pos) /= '$'
+                        then
+                           exit;
+                        end if;
+                     end if;
+                  end;
+               end if;
             end if;
             Consume_Content_Line (Span, Depth, End_Line, End_Col);
          end loop;
@@ -589,24 +645,41 @@ is
             pragma Loop_Variant (Increases => Pos);
             Consume_Continuation (Value, Depth, End_Line, End_Col);
             exit when Pos > Len;
-            exit when Source (Pos) /= ' ';
-            --  Bind the probe: the Parse_Attribute pre below reuses this
-            --  equation by congruence instead of re-establishing the call.
-            declare
-               Is_Attr : constant Boolean :=
-                 Attribute_Starts_At (Source, Pos, Len);
-            begin
-               exit when not Is_Attr;
+            if Source (Pos) = ' ' then
+               --  Indented line: attribute or entry end.
+               exit when not Attribute_Starts_At (Source, Pos, Len);
                if AC = Max_Attributes_Per_Entry then
                   return;
                end if;
                Parse_Attribute (Attr, End_Line, End_Col, Attr_Ok);
-            end;
-            if not Attr_Ok then
-               return;
+               if not Attr_Ok then
+                  return;
+               end if;
+               AC := AC + 1;
+               Local_Attrs (AC) := Attr;
+            elsif Source (Pos) = '.'
+              and then Attribute_Starts_At (Source, Pos, Len)
+            then
+               --  Column-0 attribute attaches to this entry.
+               if AC = Max_Attributes_Per_Entry then
+                  return;
+               end if;
+               Parse_Attribute (Attr, End_Line, End_Col, Attr_Ok);
+               if not Attr_Ok then
+                  return;
+               end if;
+               AC := AC + 1;
+               Local_Attrs (AC) := Attr;
+            elsif Source (Pos) = '.'
+              and then not Is_Present (Value)
+              and then AC = 0
+            then
+               --  Valueless entry whose value starts with '.'
+               --  (e.g. key18's `.Value`): value content, not junk.
+               Consume_Content_Line (Value, Depth, End_Line, End_Col);
+            else
+               exit;
             end if;
-            AC := AC + 1;
-            Local_Attrs (AC) := Attr;
          end loop;
          if Pos = Start_Pos then
             --  No input consumed: cannot be a valid entry.
@@ -740,43 +813,58 @@ is
          Start_Pos : constant Natural := Pos;
          N_Entry : constant Natural := N;
          J_Entry : constant Natural := J;
-         J_First : constant Natural := Line;
-         J_Col   : Natural;
-      begin
-         E := Line_Ends_At (Source, Pos, Len);
-         J_Col := (if E >= Line_Start then E - Line_Start else 0);
-         Consume_Line (E);
+          J_First : constant Natural := Line;
+          J_Col   : Natural;
+          --  Last consumed line: the loop below may stop before an
+          --  unconsumed entry/comment line or at end of input.
+          J_End   : Natural := J_First;
+       begin
+          E := Line_Ends_At (Source, Pos, Len);
+          J_Col := (if E >= Line_Start then E - Line_Start else 0);
+          Consume_Line (E);
          --  First Consume_Line strictly advanced Pos and left Line_Start
          --  = Pos; cut history so the loop and post reason from here.
-         pragma Assert_And_Cut (Pos in Start_Pos + 1 .. Len + 1
-           and then Line >= 1
-           and then Line_Start in 1 .. Len + 1
-           and then Line_Start = Pos
-           and then N = N_Entry
-           and then J = J_Entry
-           and then N < Entries'Length
-           and then J <= N);
-         while Pos <= Len loop
-            pragma Loop_Invariant (Pos in Start_Pos + 1 .. Len + 1);
-            pragma Loop_Invariant (Line >= 1);
-            pragma Loop_Invariant (Line_Start in 1 .. Len + 1);
-            pragma Loop_Invariant (Line_Start <= Pos);
-            pragma Loop_Variant (Increases => Pos);
-            if Line_Is_Blank (Source, Pos, Len) then
-               E := Line_Ends_At (Source, Pos, Len);
-               J_Col := (if E >= Line_Start then E - Line_Start else 0);
-               Consume_Line (E);
-            elsif Is_Entry_Start (Source (Pos)) then
-               exit;
-            else
-               E := Line_Ends_At (Source, Pos, Len);
-               J_Col := (if E >= Line_Start then E - Line_Start else 0);
-               Consume_Line (E);
-            end if;
-         end loop;
-         N := N + 1;
-         J := J + 1;
-         Entries (N) := (Kind => Junk, Span => (J_First, 1, Line, J_Col));
+          pragma Assert_And_Cut (Pos in Start_Pos + 1 .. Len + 1
+            and then Line >= 1
+            and then Line_Start in 1 .. Len + 1
+            and then Line_Start = Pos
+            and then N = N_Entry
+            and then J = J_Entry
+            and then N < Entries'Length
+            and then J <= N
+            and then J_First <= Line);
+          while Pos <= Len loop
+             pragma Loop_Invariant (Pos in Start_Pos + 1 .. Len + 1);
+             pragma Loop_Invariant (Line >= 1);
+             pragma Loop_Invariant (Line_Start in 1 .. Len + 1);
+             pragma Loop_Invariant (Line_Start <= Pos);
+             pragma Loop_Invariant (J_End in J_First .. Line);
+             pragma Loop_Variant (Increases => Pos);
+             if Source (Pos) = '#' then
+                --  A comment starts a new entry; it is not junk
+                --  content (M1b: fixtures with invalid patterns keep
+                --  their trailing comments separate).
+                exit;
+             elsif Line_Is_Blank (Source, Pos, Len) then
+                --  Stamp the line before consuming: after Consume_Line,
+                --  Line points past it, so Line - 1 reasoning needs a
+                --  strict increase the prover cannot see here.
+                J_End := Line;
+                E := Line_Ends_At (Source, Pos, Len);
+                J_Col := (if E >= Line_Start then E - Line_Start else 0);
+                Consume_Line (E);
+             elsif Is_Entry_Start (Source (Pos)) then
+                exit;
+             else
+                J_End := Line;
+                E := Line_Ends_At (Source, Pos, Len);
+                J_Col := (if E >= Line_Start then E - Line_Start else 0);
+                Consume_Line (E);
+             end if;
+          end loop;
+          N := N + 1;
+          J := J + 1;
+          Entries (N) := (Kind => Junk, Span => (J_First, 1, J_End, J_Col));
       end Emit_Junk;
 
       C        : Character;

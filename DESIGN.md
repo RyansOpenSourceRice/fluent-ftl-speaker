@@ -27,6 +27,54 @@
   small on the stack and M1b parses pattern contents from the spans.
   Removing the copied `Value : Pattern_Text` is a public API change
   recorded here and in `CHANGELOG.md`.
+- M1b spans-to-AST (`Fluent.Pattern`): one `Parse_Elements` pass per
+  value span (top-level values and each variant value get their own
+  pass, matching the reference's per-`getPattern` scope). All node
+  kinds live in fixed node pools; parent→child links use contiguous
+  index-ref pools (`Element_Refs`, `Variant_Refs`, `Argument_Refs`)
+  instead of inline ranges, because nested parsing interleaves appends
+  and a shared (First, Count) range would break. Text accumulates in a
+  4_096-byte pool; expression/variant/argument depth is capped at 8.
+- M1b proof posture: the cursor (`Pos`/`Last`) carries its source
+  bound in a subtype, so one-past-the-end arithmetic is in range by
+  construction instead of being re-inferred at every use. `Parse_Pattern`
+  clears the tree through its counters instead of a whole-record
+  aggregate: the aggregate made every proof goal drag a multi-kilobyte
+  state and the parser reuses one tree across entries, so a plain
+  default-initialized `out` parameter was not enough. `Validate_Resource`
+  requires `Entries'Length < Natural'Last` because its junk recovery
+  shifts the entry tail in place; the bound is environmental (no
+  allocatable table comes close) and is the only public-contract delta.
+  Redundant range checks on subtype-bounded state were dropped so the
+  build carries zero warnings; proof budget stays bounded
+  (`--timeout`/`--steps` under an address-space cap) per the
+  proof-safety rules.
+  Calibration (2026-12): the unit proves at Silver with
+  `--steps=100000 --timeout=120 --no-loop-unrolling` under a 6 GiB
+  address-space cap — 1384 checks, 0 unproved. The hardest successful
+  check used ~6.6k steps, so the larger budget is headroom for the
+  awkward formula shapes, not a routine requirement.
+  `--no-loop-unrolling` is a structural proof switch and lives in
+  `prove_fluent.gpr`; the budget lives in `scripts/prove.sh`, which CI
+  invokes. `--no-inlining` was measured and rejected (48 unproved
+  checks versus 6 at the time), consistent with the blow-up order in
+  the proof-safety rules.
+- M1b dedent is a pre-scan, not a transform: each `Parse_Elements`
+  pass first scans its span for the value's common indent (minimum
+  leading-space count over the value's own non-blank lines — first
+  line only for a fresh start, placeable-start lines vote, lines
+  nested inside placeables are skipped via brace depth with string
+  awareness, and a line-start `[`, `*` or `}` at depth zero ends the
+  value, mirroring the main loop's range exits). Fresh lines then shed
+  up to that many spaces during parsing, so the pool holds dedented
+  text directly and `Flush_Text` only strips trailing whitespace.
+  This matches the reference exactly, including the counter-intuitive
+  cases: a zero-indent placeable line drags the minimum to 0 so
+  sibling indented text is kept verbatim (`multiline_values`
+  key12/key13), and a single-line fresh value strips its full indent.
+  GNAT `Text_IO` transcoding (Latin-1 → UTF-8 under `-gnatW8`) is
+  avoided in test byte-dumps by writing through
+  `Text_Streams.Stream_IO` (`String'Write`, raw bytes).
 - Entry-boundary rules that go beyond the EBNF text but match reference
   behavior (verified against upstream fixtures): a `{` line at column 0
   continues/starts a value (multi-line placeables); while brace depth is

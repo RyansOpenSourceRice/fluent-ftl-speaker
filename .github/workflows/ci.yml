@@ -50,7 +50,9 @@ jobs:
           alr -n exec -- gprbuild --version
       # No `eval "$(alr printenv)"` here (see build job): route everything
       # through `alr build` / `alr exec`, which use the solution env.
-      - run: alr -n build && alr -n exec -- gnatprove -P prove_fluent.gpr --mode=silver --level=2 --checks-as-errors=on --warnings=continue --timeout=60
+      # Bounded proof runner: address-space cap, explicit step/time
+      # budget, timestamped log with peak-RSS sampling under obj/.
+      - run: alr -n build && ./scripts/prove.sh
   test:
     runs-on: ubuntu-latest
     steps:
@@ -62,7 +64,7 @@ jobs:
           alr -n toolchain
           alr -n exec -- gnat --version | grep -q "GNAT 16.1.0"
           alr -n exec -- gprbuild --version
-      - run: alr -n build && alr -n exec -- gprbuild -P tests/tests.gpr && alr -n exec -- ./bin/test_m0 && alr -n exec -- ./bin/test_m1a
+      - run: alr -n build && alr -n exec -- gprbuild -P tests/tests.gpr && alr -n exec -- ./bin/test_m0 && alr -n exec -- ./bin/test_m1a && alr -n exec -- ./bin/test_m1b > /tmp/m1b_actual.txt && python3 tests/dump_expected.py tests/fixtures/upstream | diff - /tmp/m1b_actual.txt
   sast:
     runs-on: ubuntu-latest
     steps:

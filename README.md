@@ -45,8 +45,13 @@ resumes at the next entry. See `examples/` for runnable programs
 
 - `Fluent.Syntax` — entry AST (`Message`, `Term`, `Comment`,
   `Group_Comment`, `Resource_Comment`, `Junk`), identifiers, attributes,
-  source spans, and `Parse_Resource`. Patterns are stored as source
-  spans; placeable parsing arrives in M1b.
+  source spans, and `Parse_Resource`. Patterns keep source spans in the
+  entry nodes; `Fluent.Pattern` parses them on demand.
+- `Fluent.Pattern` — pattern AST and recursive-descent parser
+  (`Parse_Pattern`, `Validate_Resource`): text elements, placeables,
+  literals, variable/message/term references, function calls, and select
+  expressions with variants; invalid patterns turn their entry into
+  `Junk`.
 - `Fluent.Bundle` — single-locale message table plus the select-default
   contract (`Resolve_Select`).
 - `Fluent.Resource` — multi-bundle fallback chain (`Best_Match`).
@@ -70,8 +75,9 @@ resumes at the next entry. See `examples/` for runnable programs
 
 ```sh
 alr -n build
-gnatprove -P prove_fluent.gpr --mode=silver --level=2 --checks-as-errors=on --warnings=continue
+./scripts/prove.sh        # bounded Silver run (ulimit, steps, timeout)
 gprbuild -P tests/tests.gpr && ./bin/test_m0 && ./bin/test_m1a
+python3 tests/dump_expected.py tests/fixtures/upstream | diff - <(./bin/test_m1b)
 ```
 
 ## Notice
