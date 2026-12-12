@@ -125,7 +125,7 @@ package body Fluent.Pattern with SPARK_Mode => On is
       function At_Break (P : Cursor) return Boolean
       is
       begin
-         if P > Source'Last then
+         if P > Source'Last or else P < Source'First then
             return False;
          end if;
          if Source (P) = ASCII.LF then
@@ -141,12 +141,14 @@ package body Fluent.Pattern with SPARK_Mode => On is
       end At_Break;
 
       function At_Line_End return Boolean is
-        (Pos <= Last and then At_Break (Pos));
+        (Pos <= Last and then At_Break (Pos))
+      with Pre => In_Span,
+        Post => At_Line_End'Result = (Pos <= Last and then At_Break (Pos));
 
       --  Consume one line break (CRLF as a unit).
       procedure Consume_Line_End
       with Pre => In_Span and then Pos <= Last and then At_Break (Pos),
-        Post => Pos in Pos'Old + 1 .. Last + 1 and then In_Span
+        Post => Pos in Pos'Old + 1 .. Last + 1
       is
       begin
          if Source (Pos) = ASCII.CR then
@@ -162,11 +164,14 @@ package body Fluent.Pattern with SPARK_Mode => On is
       --  Skip spaces (blank_inline is space-only; tabs are content).
       procedure Skip_Spaces
       with Pre => In_Span,
-        Post => Pos >= Pos'Old and then Pos <= Last + 1 and then In_Span
+        Post => Pos >= Pos'Old and then Pos <= Last + 1
       is
          Start : constant Cursor := Pos;
       begin
-         while Pos <= Last and then Source (Pos) = ' ' loop
+         while Pos <= Last
+           and then Pos >= Source'First
+           and then Source (Pos) = ' '
+         loop
             pragma Loop_Invariant (Pos in Start .. Last + 1);
             pragma Loop_Variant (Increases => Pos);
             Pos := Pos + 1;
@@ -178,7 +183,7 @@ package body Fluent.Pattern with SPARK_Mode => On is
       --  Skip spaces and line breaks (EBNF blank).
       procedure Skip_Blank
       with Pre => In_Span,
-        Post => Pos >= Pos'Old and then Pos <= Last + 1 and then In_Span
+        Post => Pos >= Pos'Old and then Pos <= Last + 1
       is
          Start : constant Cursor := Pos;
       begin
@@ -1497,8 +1502,10 @@ package body Fluent.Pattern with SPARK_Mode => On is
                   Ok := False;
                   return;
                end if;
-               Scratch (Scratch_Count + 1) := E_Id;
-               Scratch_Count := Scratch_Count + 1;
+               if Scratch_Count < Max_Elements then
+                  Scratch (Scratch_Count + 1) := E_Id;
+                  Scratch_Count := Scratch_Count + 1;
+               end if;
                Line_Start := False;
             elsif Source (Pos) = '}' then
                if Brace_Depth = 0 then
@@ -1708,6 +1715,7 @@ package body Fluent.Pattern with SPARK_Mode => On is
             pragma Loop_Invariant (P in Source'First .. Source'Last + 1);
             pragma Loop_Invariant (L >= 1);
             pragma Loop_Invariant (B in Source'First .. P);
+            pragma Loop_Invariant (L <= P - Source'First + 2);
             pragma Loop_Variant (Increases => P);
             if Source (P) = ASCII.LF then
                L := L + 1;
@@ -1747,7 +1755,9 @@ package body Fluent.Pattern with SPARK_Mode => On is
       procedure Junk_Entry (K : Positive; With_Split : out Boolean)
       with Pre => Bounds_Ok
         and then K in 1 .. Count
-        and then Entries (K).Kind in Syntax.Message_Kind
+        and then Entries (K).Kind in Syntax.Message_Kind,
+        Post => Count in Count'Old .. Entries'Length
+          and then (if With_Split then Count = Count'Old + 1)
       is
          Has_Comment : constant Boolean :=
            Syntax.Is_Present (Entries (K).Attached_Comment);
@@ -1768,6 +1778,7 @@ package body Fluent.Pattern with SPARK_Mode => On is
                pragma Loop_Invariant
                  (Off in Source'First .. Source'Last + 1);
                pragma Loop_Invariant (L in 1 .. N);
+               pragma Loop_Invariant (L <= Off - Source'First + 2);
                pragma Loop_Variant (Increases => Off);
                if Source (Off) = ASCII.LF then
                   L := L + 1;
@@ -1846,6 +1857,8 @@ package body Fluent.Pattern with SPARK_Mode => On is
             --  Detach the comment ahead of the junk.
             for J in reverse K + 1 .. Count loop
                pragma Loop_Invariant (J in K + 1 .. Count);
+               pragma Loop_Invariant (Count < Entries'Length);
+               pragma Loop_Invariant (Entries'Length < Natural'Last);
                pragma Loop_Variant (Decreases => J);
                Entries (J + 1) := Entries (J);
             end loop;
@@ -1869,7 +1882,9 @@ package body Fluent.Pattern with SPARK_Mode => On is
          pragma Loop_Variant (Increases => K);
          Junked := False;
          if Entries (K).Kind in Syntax.Message_Kind then
-            if Syntax.Is_Present (Entries (K).Value) then
+            if Syntax.Is_Present (Entries (K).Value)
+              and then Entries (K).Value.First >= Source'First
+            then
                if Entries (K).Value.Last <= Source'Last then
                   Parse_Pattern
                     (Source, Entries (K).Value, Tree, Valid);
@@ -1892,7 +1907,10 @@ package body Fluent.Pattern with SPARK_Mode => On is
                for A in 1 .. Entries (K).Attr_Count loop
                   pragma Loop_Invariant (K in 1 .. Count);
                   pragma Loop_Invariant (Count <= Entries'Length);
-                  if Syntax.Is_Present (Entries (K).Attrs (A).Value) then
+                  if Syntax.Is_Present (Entries (K).Attrs (A).Value)
+                    and then Entries (K).Attrs (A).Value.First
+                      >= Source'First
+                  then
                      if Entries (K).Attrs (A).Value.Last <= Source'Last
                      then
                         Parse_Pattern
