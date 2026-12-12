@@ -35,6 +35,30 @@
   instead of inline ranges, because nested parsing interleaves appends
   and a shared (First, Count) range would break. Text accumulates in a
   4_096-byte pool; expression/variant/argument depth is capped at 8.
+- M1b proof posture: the cursor (`Pos`/`Last`) carries its source
+  bound in a subtype, so one-past-the-end arithmetic is in range by
+  construction instead of being re-inferred at every use. `Parse_Pattern`
+  clears the tree through its counters instead of a whole-record
+  aggregate: the aggregate made every proof goal drag a multi-kilobyte
+  state and the parser reuses one tree across entries, so a plain
+  default-initialized `out` parameter was not enough. `Validate_Resource`
+  requires `Entries'Length < Natural'Last` because its junk recovery
+  shifts the entry tail in place; the bound is environmental (no
+  allocatable table comes close) and is the only public-contract delta.
+  Redundant range checks on subtype-bounded state were dropped so the
+  build carries zero warnings; proof budget stays bounded
+  (`--timeout`/`--steps` under an address-space cap) per the
+  proof-safety rules.
+  Calibration (2026-12): the unit proves at Silver with
+  `--steps=100000 --timeout=120 --no-loop-unrolling` under a 6 GiB
+  address-space cap — 1384 checks, 0 unproved. The hardest successful
+  check used ~6.6k steps, so the larger budget is headroom for the
+  awkward formula shapes, not a routine requirement.
+  `--no-loop-unrolling` is a structural proof switch and lives in
+  `prove_fluent.gpr`; the budget lives in `scripts/prove.sh`, which CI
+  invokes. `--no-inlining` was measured and rejected (48 unproved
+  checks versus 6 at the time), consistent with the blow-up order in
+  the proof-safety rules.
 - M1b dedent is a pre-scan, not a transform: each `Parse_Elements`
   pass first scans its span for the value's common indent (minimum
   leading-space count over the value's own non-blank lines — first

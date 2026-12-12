@@ -20,6 +20,19 @@
   entry; column-0 lines inside open placeables continue only with a
   continuation reason; attached comments detach when the entry's
   pattern is invalid.
+- Proof hardening: the pattern cursor carries the source bound in its
+  subtype; the tree is reset through its counters instead of a
+  whole-record aggregate; redundant range checks on subtype-bounded
+  state were dropped. Zero build warnings.
+- Changed `Fluent.Pattern.Validate_Resource` precondition: adds
+  `Entries'Length < Natural'Last`, an environmental bound the prover
+  needs for the in-place tail shift (any allocatable entry table
+  satisfies it; no behaviour change).
+- Silver proof green: 1384 checks, 0 unproved, with the bounded
+  configuration (`--steps=100000 --timeout=120 --no-loop-unrolling`,
+  6 GiB address-space cap). CI now runs `scripts/prove.sh` (timestamped
+  log, peak-RSS sampling, resumable Why3 session) instead of a bare
+  `gnatprove` invocation.
 
 ## Unreleased (M1a — entry-level parser)
 

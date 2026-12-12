@@ -34,7 +34,8 @@ project Prove_Fluent is
         ("--mode=silver",
          "--level=2",
          "--checks-as-errors=on",
-         "--warnings=continue");
+         "--warnings=continue",
+         "--no-loop-unrolling");
    end Prove;
 
 end Prove_Fluent;

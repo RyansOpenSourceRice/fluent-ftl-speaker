@@ -68,7 +68,9 @@ Upstream conformance: `https://github.com/projectfluent/fluent`
   in range); `Validate_Resource(Source, Entries, Count)` re-parses
   every message/term value and attribute value, converting entries
   with invalid patterns to `Junk` (Post `Count` unchanged in length —
-  entries are rewritten in place, never added or removed).
+  entries are rewritten in place, never added or removed; Pre also
+  requires `Entries'Length < Natural'Last`, the environmental bound
+  behind the in-place tail shift).
 
 ## 2. Behavior
 

@@ -50,7 +50,9 @@ jobs:
           alr -n exec -- gprbuild --version
       # No `eval "$(alr printenv)"` here (see build job): route everything
       # through `alr build` / `alr exec`, which use the solution env.
-      - run: alr -n build && alr -n exec -- gnatprove -P prove_fluent.gpr --mode=silver --level=2 --checks-as-errors=on --warnings=continue --timeout=60
+      # Bounded proof runner: address-space cap, explicit step/time
+      # budget, timestamped log with peak-RSS sampling under obj/.
+      - run: alr -n build && ./scripts/prove.sh
   test:
     runs-on: ubuntu-latest
     steps:

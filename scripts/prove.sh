@@ -20,8 +20,8 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 
 MODE=${1:-prove}
-STEPS=${STEPS:-20000}
-TIMEOUT=${TIMEOUT:-60}
+STEPS=${STEPS:-100000}
+TIMEOUT=${TIMEOUT:-120}
 MEM_KB=${MEM_KB:-6291456}   # ~6 GiB address-space cap
 LEVEL=${LEVEL:-2}
 
@@ -59,15 +59,27 @@ echo "prove.sh: mode=$MODE steps=$STEPS timeout=${TIMEOUT}s cap=${MEM_KB}KiB" \
 ) >>"$LOG" 2>&1 &
 PID=$!
 
+# Sum RSS over the whole prover process tree (gnatprove spawns
+# gnat2why/gnatwhy3 and the provers), not just the wrapper.
+tree_rss() {
+   local pid=$1 total=0 child rss
+   rss=$(ps -o rss= -p "$pid" 2>/dev/null | tr -d ' ' || true)
+   total=${rss:-0}
+   for child in $(pgrep -P "$pid" 2>/dev/null); do
+      total=$((total + $(tree_rss "$child")))
+   done
+   echo "$total"
+}
+
 peak=0
 while kill -0 "$PID" 2>/dev/null; do
-   rss=$(ps -o rss= -p "$PID" 2>/dev/null | tr -d ' ' || true)
-   if [ -n "${rss:-}" ] && [ "$rss" -gt "$peak" ]; then
+   rss=$(tree_rss "$PID")
+   if [ "${rss:-0}" -gt "$peak" ]; then
       peak=$rss
    fi
    sleep 5
 done
 wait "$PID"
 status=$?
-echo "prove.sh: peak parent RSS ${peak} KiB; log $LOG" | tee -a "$LOG"
+echo "prove.sh: peak prover-tree RSS ${peak} KiB; log $LOG" | tee -a "$LOG"
 exit "$status"
