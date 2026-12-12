@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased (test harness — AUnit)
+
+- Tests moved to AUnit 26.0.0 in a separate test-only Alire crate
+  (`tests/alire.toml`, `alr -n --chdir=tests build`), so AUnit never
+  enters the published crate's dependency graph. The runner maps
+  failed assertions to a non-zero exit status.
+- Three suites replace the standalone drivers: `units` (former M0),
+  `entries` (former M1a, now parsing and validating all 39 fixtures
+  instead of skipping the 18 pattern-dependent ones), and `patterns`
+  (former M1b differential, now compared in-process against
+  `tests/expected/<fixture>.dump`).
+- `tests/dump_expected.py` gains `--out-dir` to write the expected
+  dumps as files and keeps its stdout mode; the pattern suite no longer
+  pipes a binary through `diff`.
+- Removed the fixture deferral mechanism: with validation in the entry
+  suite, no fixture is skipped.
+
 ## Unreleased (crate identity — fluent_ftl_speaker)
 
 - Renamed the crate and GNAT project from `fluent_translation_in_ada` to

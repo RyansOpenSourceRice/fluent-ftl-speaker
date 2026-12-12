@@ -45,50 +45,6 @@ package body Fixture_Expectations is
       if I = 39 then return "zero_length"; end if;
       return "";
    end Fixture_Name;
-   function Fixture_Active (I : Positive) return Boolean is
-   begin
-      if I = 2 then return False; end if;
-      if I = 3 then return False; end if;
-      if I = 4 then return False; end if;
-      if I = 6 then return False; end if;
-      if I = 7 then return False; end if;
-      if I = 10 then return False; end if;
-      if I = 17 then return False; end if;
-      if I = 18 then return False; end if;
-      if I = 19 then return False; end if;
-      if I = 21 then return False; end if;
-      if I = 25 then return False; end if;
-      if I = 26 then return False; end if;
-      if I = 27 then return False; end if;
-      if I = 28 then return False; end if;
-      if I = 29 then return False; end if;
-      if I = 30 then return False; end if;
-      if I = 36 then return False; end if;
-      if I = 37 then return False; end if;
-      return True;
-   end Fixture_Active;
-   function Fixture_Reason (I : Positive) return String is
-   begin
-      if I = 2 then return "invalid pattern expressions need M1b validation"; end if;
-      if I = 3 then return "invalid call expressions need M1b validation"; end if;
-      if I = 4 then return "invalid callees need M1b validation"; end if;
-      if I = 6 then return "CR inside string literal needs M1b validation"; end if;
-      if I = 7 then return "CR inside select needs M1b validation"; end if;
-      if I = 10 then return "unclosed pattern constructs need M1b validation"; end if;
-      if I = 17 then return "invalid string escapes need M1b validation"; end if;
-      if I = 18 then return "invalid patterns need M1b validation"; end if;
-      if I = 19 then return "variant value validation needs M1b"; end if;
-      if I = 21 then return "invalid member expressions need M1b validation"; end if;
-      if I = 25 then return "invalid number literals need M1b validation"; end if;
-      if I = 26 then return "discontinued variant-list syntax rejected in M1b"; end if;
-      if I = 27 then return "unbalanced placeables need M1b validation"; end if;
-      if I = 28 then return "invalid selectors need M1b validation"; end if;
-      if I = 29 then return "select validation needs M1b"; end if;
-      if I = 30 then return "select validation needs M1b"; end if;
-      if I = 36 then return "invalid variables need M1b validation"; end if;
-      if I = 37 then return "invalid variant keys need M1b validation"; end if;
-      return "";
-   end Fixture_Reason;
    function Fixture_Length (I : Positive) return Natural is
    begin
       if I = 1 then return 3; end if;

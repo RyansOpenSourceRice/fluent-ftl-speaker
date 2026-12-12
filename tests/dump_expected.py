@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""Canonical dump of upstream fixture JSON for diffing vs test_m1b output.
+"""Canonical dump of upstream fixture JSON for pattern-level comparison.
 
-Usage: dump_expected.py <upstream-json-dir>
-Prints the expected canonical form to stdout. Must match the format
-emitted by tests/src/test_m1b.adb exactly.
+Usage: dump_expected.py <upstream-json-dir> [--out-dir DIR]
+
+Without --out-dir, prints every fixture's dump to stdout with a
+"=== <name>" header (handy for ad-hoc diffs). With --out-dir, writes
+one byte-exact file <name>.dump per fixture, which is what the AUnit
+pattern suite reads; regenerate after re-pinning the fixtures.
+
+The format must match tests/src/test_patterns.adb exactly.
 """
-import json
 import glob
+import json
 import os
 import sys
 
@@ -88,46 +93,73 @@ def dump_pattern(p, level, out):
             dump_expr(el["expression"], level + 1, out)
 
 
-def main():
-    src_dir = sys.argv[1]
-    names = sorted(
+def dump_fixture(name, src_dir):
+    """Return the canonical dump for one fixture, without a header."""
+    with open(os.path.join(src_dir, name + ".json")) as f:
+        d = json.load(f)
+    out = []
+    for e in d["body"]:
+        t = e["type"]
+        if t in ("Message", "Term"):
+            kind = "message" if t == "Message" else "term"
+            out.append(f"entry {kind} {esc(e['id']['name'])}")
+            if e.get("value") is None:
+                out.append("pattern none")
+            else:
+                out.append("pattern ok")
+                dump_pattern(e["value"], 1, out)
+            for a in e.get("attributes", []):
+                out.append(f"attribute {esc(a['id']['name'])}")
+                out.append("pattern ok")
+                dump_pattern(a["value"], 1, out)
+        elif t == "Junk":
+            out.append("entry junk")
+            out.append(f"junk-content {esc(e['content'])}")
+        elif t == "Comment":
+            out.append("entry comment")
+        elif t == "GroupComment":
+            out.append("entry group-comment")
+        elif t == "ResourceComment":
+            out.append("entry resource-comment")
+        else:
+            raise ValueError(f"unknown entry type {t}")
+    return "\n".join(out) + ("\n" if out else "")
+
+
+def fixture_names(src_dir):
+    return sorted(
         os.path.basename(f)[:-5]
         for f in glob.glob(os.path.join(src_dir, "*.json"))
     )
-    for n in names:
-        print(f"=== {n}")
-        with open(os.path.join(src_dir, n + ".json")) as f:
-            d = json.load(f)
-        for e in d["body"]:
-            t = e["type"]
-            if t in ("Message", "Term"):
-                kind = "message" if t == "Message" else "term"
-                print(f"entry {kind} {esc(e['id']['name'])}")
-                if e.get("value") is None:
-                    print("pattern none")
-                else:
-                    print("pattern ok")
-                    dump_pattern(e["value"], 1, out := [])
-                    for line in out:
-                        print(line)
-                for a in e.get("attributes", []):
-                    print(f"attribute {esc(a['id']['name'])}")
-                    print("pattern ok")
-                    dump_pattern(a["value"], 1, out := [])
-                    for line in out:
-                        print(line)
-            elif t == "Junk":
-                print("entry junk")
-                print(f"junk-content {esc(e['content'])}")
-            elif t == "Comment":
-                print("entry comment")
-            elif t == "GroupComment":
-                print("entry group-comment")
-            elif t == "ResourceComment":
-                print("entry resource-comment")
-            else:
-                raise ValueError(f"unknown entry type {t}")
+
+
+def main():
+    args = sys.argv[1:]
+    if not args:
+        print(__doc__)
+        return 1
+    src_dir = args[0]
+    out_dir = None
+    if len(args) == 3 and args[1] == "--out-dir":
+        out_dir = args[2]
+    elif len(args) != 1:
+        print(__doc__)
+        return 1
+
+    names = fixture_names(src_dir)
+    if out_dir is None:
+        for n in names:
+            print(f"=== {n}")
+            sys.stdout.write(dump_fixture(n, src_dir))
+    else:
+        os.makedirs(out_dir, exist_ok=True)
+        for n in names:
+            with open(os.path.join(out_dir, n + ".dump"), "w",
+                      encoding="utf-8", newline="\n") as f:
+                f.write(dump_fixture(n, src_dir))
+        print(f"wrote {len(names)} dumps to {out_dir}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

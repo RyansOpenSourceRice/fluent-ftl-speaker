@@ -1,0 +1,19 @@
+# Test-only crate: AUnit and the test build never become dependencies of
+# the published library. Built with `alr -n --chdir=tests build`.
+name = "fluent_ftl_speaker_tests"
+description = "Test suite for fluent_ftl_speaker (test-only crate)"
+version = "0.0.0"
+licenses = "Apache-2.0"
+authors = ["Ryan"]
+maintainers = ["Ryan <ryan@example.com>"]
+maintainers-logins = ["RyansOpenSourceRice"]
+project-files = ["tests.gpr"]
+
+[[depends-on]]
+fluent_ftl_speaker = "*"
+
+[[depends-on]]
+aunit = "^26.0.0"
+
+[[pins]]
+fluent_ftl_speaker = { path = ".." }

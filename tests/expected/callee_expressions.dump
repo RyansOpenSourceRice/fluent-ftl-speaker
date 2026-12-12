@@ -1,0 +1,60 @@
+entry group-comment
+entry message function-callee-placeable
+pattern ok
+  placeable
+    expr function FUNCTION
+      args 0
+entry message term-callee-placeable
+pattern ok
+  placeable
+    expr term term
+      args 0
+entry comment
+entry junk
+junk-content message-callee-placeable = {message()}\n
+entry comment
+entry junk
+junk-content mixed-case-callee-placeable = {Function()}\n
+entry comment
+entry junk
+junk-content message-attr-callee-placeable = {message.attr()}\n
+entry comment
+entry junk
+junk-content term-attr-callee-placeable = {-term.attr()}\n
+entry comment
+entry junk
+junk-content variable-callee-placeable = {$variable()}\n\n\n
+entry group-comment
+entry message function-callee-selector
+pattern ok
+  placeable
+    expr select
+      selector
+        expr function FUNCTION
+          args 0
+      variant *i:key
+        text Value
+entry message term-attr-callee-selector
+pattern ok
+  placeable
+    expr select
+      selector
+        expr term term.attr
+          args 0
+      variant *i:key
+        text Value
+entry comment
+entry junk
+junk-content message-callee-selector = {message() ->\n   *[key] Value\n}\n
+entry comment
+entry junk
+junk-content mixed-case-callee-selector = {Function() ->\n   *[key] Value\n}\n
+entry comment
+entry junk
+junk-content message-attr-callee-selector = {message.attr() ->\n   *[key] Value\n}\n
+entry comment
+entry junk
+junk-content term-callee-selector = {-term() ->\n   *[key] Value\n}\n
+entry comment
+entry junk
+junk-content variable-callee-selector = {$variable() ->\n   *[key] Value\n}\n

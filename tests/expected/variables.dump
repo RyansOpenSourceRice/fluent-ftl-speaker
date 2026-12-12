@@ -1,0 +1,26 @@
+entry message key01
+pattern ok
+  placeable
+    expr variable var
+entry message key02
+pattern ok
+  placeable
+    expr variable var
+entry message key03
+pattern ok
+  placeable
+    expr variable var
+entry message key04
+pattern ok
+  placeable
+    expr variable var
+entry group-comment
+entry comment
+entry junk
+junk-content err01 = {$}\n
+entry comment
+entry junk
+junk-content err02 = {$$var}\n
+entry comment
+entry junk
+junk-content err03 = {$-var}\n

@@ -1,0 +1,9 @@
+entry message control0
+pattern ok
+  text abcdef
+entry message delete
+pattern ok
+  text abcdef
+entry message control1
+pattern ok
+  text abcdef

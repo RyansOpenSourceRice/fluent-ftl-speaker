@@ -1,0 +1,12 @@
+entry message string-expression
+pattern ok
+  placeable
+    expr string abc
+entry message number-expression
+pattern ok
+  placeable
+    expr number 123
+entry message number-expression
+pattern ok
+  placeable
+    expr number -3.14

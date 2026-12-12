@@ -1,0 +1,82 @@
+entry message key01
+pattern ok
+  text Value
+entry message key02
+pattern ok
+  text Value
+attribute attr
+pattern ok
+  text Attribute
+entry message key02
+pattern ok
+  text Value
+attribute attr1
+pattern ok
+  text Attribute 1
+attribute attr2
+pattern ok
+  text Attribute 2
+entry message key03
+pattern none
+attribute attr
+pattern ok
+  text Attribute
+entry message key04
+pattern none
+attribute attr1
+pattern ok
+  text Attribute 1
+attribute attr2
+pattern ok
+  text Attribute 2
+entry message key05
+pattern none
+attribute attr1
+pattern ok
+  text Attribute 1
+entry message no-whitespace
+pattern ok
+  text Value
+attribute attr1
+pattern ok
+  text Attribute 1
+entry message extra-whitespace
+pattern ok
+  text Value
+attribute attr1
+pattern ok
+  text Attribute 1
+entry message key06
+pattern ok
+  placeable
+    expr string 
+entry comment
+entry junk
+junk-content key07 =\n\n
+entry comment
+entry junk
+junk-content key08\n\n
+entry message KEY09
+pattern ok
+  text Value 09
+entry message key-10
+pattern ok
+  text Value 10
+entry message key_11
+pattern ok
+  text Value 11
+entry message key-12-
+pattern ok
+  text Value 12
+entry message key_13_
+pattern ok
+  text Value 13
+entry comment
+entry junk
+junk-content 0err-14 = Value 14\n\n
+entry comment
+entry junk
+junk-content err-15? = Value 15\n\n
+entry comment
+entry junk
+junk-content err-ąę-16 = Value 16\n

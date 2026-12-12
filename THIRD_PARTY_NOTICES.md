@@ -19,6 +19,13 @@ following open-source components, whose licenses require attribution:
   Fluent contributors. Apache License 2.0.
   Source: `https://github.com/projectfluent/fluent`.
 
+## Test-only dependencies (not shipped)
+
+- **AUnit 26.0.0** — AdaCore. GPL-3.0-or-later WITH
+  GCC-exception-3.1. Linked only by the test crate
+  (`tests/alire.toml`); it is never a dependency of the published
+  library. Source: `https://github.com/AdaCore/aunit`.
+
 ## CI / developer tooling (not shipped)
 
 Betterleaks (MIT), Codespell (GPLv2), OpenGrep (LGPLv2.1), Renovate

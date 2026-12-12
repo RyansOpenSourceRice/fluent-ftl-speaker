@@ -1,0 +1,17 @@
+entry comment
+entry message foo
+pattern ok
+  text Foo
+entry term term
+pattern ok
+  text Term
+entry comment
+entry group-comment
+entry resource-comment
+entry comment
+entry junk
+junk-content #error\n
+entry junk
+junk-content ##error\n
+entry junk
+junk-content ###error\n
