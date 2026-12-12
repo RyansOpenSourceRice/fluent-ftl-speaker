@@ -25,7 +25,7 @@
   test suite, ported case-by-case with a traceability matrix; JS-only
   host assertions (prototype pollution, memoizer identity, JS memory
   bombs) get Ada-equivalent tests rather than being dropped. Tests move
-  to AUnit (test-only crate) and proof runs through a bounded script.
+  to AUnit (test-only package) and proof runs through a bounded script.
 - **M3** — CLDR plural subset per locale behind
   `Fluent.Locale.Plural_Of`, validated against `Intl.*` goldens;
   langneg/prefix locale fallback (`fr-CA → fr → en-US`, lookup,
