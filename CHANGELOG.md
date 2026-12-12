@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased (crate identity — fluent_ftl_speaker)
+
+- Renamed the crate and GNAT project from `fluent_translation_in_ada` to
+  `fluent_ftl_speaker` (`Fluent_Ftl_Speaker` project,
+  `fluent_ftl_speaker.gpr`, `Library_Name`, Alire manifest). The crate is
+  not published to the Alire index; consumers use a path dependency.
+- No Ada package renames: the `Fluent.*` namespace is unchanged, and no
+  source file moved.
+- README now states the pre-1.0 status: parser and pattern AST complete
+  and proof-clean, resolver and locale services still M0 placeholders,
+  public API unstable until 1.0.
+
 ## Unreleased (M1b — pattern parsing)
 
 - Added `Fluent.Pattern`: recursive-descent pattern parser

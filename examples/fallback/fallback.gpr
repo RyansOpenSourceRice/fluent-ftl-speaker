@@ -1,7 +1,7 @@
 --  Copyright 2026 Ryan
 --  SPDX-License-Identifier: Apache-2.0
 
-with "../../fluent_translation_in_ada.gpr";
+with "../../fluent_ftl_speaker.gpr";
 
 project Fallback is
    for Source_Dirs use ("src");

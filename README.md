@@ -2,19 +2,28 @@
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square)](LICENSE)
 [![SPARK](https://img.shields.io/badge/SPARK-Silver-blueviolet?style=flat-square)](prove_fluent.gpr)
-[![Ada](https://img.shields.io/badge/Ada-2022-green?style=flat-square)](fluent_translation_in_ada.gpr)
+[![Ada](https://img.shields.io/badge/Ada-2022-green?style=flat-square)](fluent_ftl_speaker.gpr)
+[![Status](https://img.shields.io/badge/status-pre--1.0-orange?style=flat-square)](ROADMAP.md)
 [![CI](https://img.shields.io/badge/CI-build%20%7C%20prove%20%7C%20test%20%7C%20sast-orange?style=flat-square)](.github/workflows/ci.yml)
 
 Project Fluent (FTL) translation library in Ada — pure Ada, SPARK Silver,
 no host internationalization libraries.
 
+> **Status: pre-1.0, not production ready.** The FTL parser and pattern
+> AST (`Fluent.Syntax`, `Fluent.Pattern`) are complete and proof-clean.
+> The message resolver is being rebuilt against `@fluent/bundle@0.19.1`
+> parity; `Fluent.Bundle` and `Fluent.Resource` are still M0 placeholder
+> shapes, and locale services cover English only. The crate is not on
+> the Alire index yet, so treat the public API as unstable until 1.0.
+
 ## Install
 
-Requires Alire with GNAT 16. Add the dependency to `alire.toml`:
+Requires Alire with GNAT 16. The crate is not published to the Alire
+index yet, so use a path dependency to a checkout:
 
 ```toml
 [[depends-on]]
-fluent_translation_in_ada = "^0.1.0"
+fluent_ftl_speaker = { path = "../fluent-ftl-speaker" }
 ```
 
 Then build with `alr -n build`. The only runtime dependency is
@@ -46,17 +55,21 @@ resumes at the next entry. See `examples/` for runnable programs
 - `Fluent.Syntax` — entry AST (`Message`, `Term`, `Comment`,
   `Group_Comment`, `Resource_Comment`, `Junk`), identifiers, attributes,
   source spans, and `Parse_Resource`. Patterns keep source spans in the
-  entry nodes; `Fluent.Pattern` parses them on demand.
+  entry nodes; `Fluent.Pattern` parses them on demand. Complete for the
+  M1 scope.
 - `Fluent.Pattern` — pattern AST and recursive-descent parser
   (`Parse_Pattern`, `Validate_Resource`): text elements, placeables,
   literals, variable/message/term references, function calls, and select
   expressions with variants; invalid patterns turn their entry into
-  `Junk`.
-- `Fluent.Bundle` — single-locale message table plus the select-default
-  contract (`Resolve_Select`).
-- `Fluent.Resource` — multi-bundle fallback chain (`Best_Match`).
+  `Junk`. Complete for the M1 scope.
+- `Fluent.Bundle` — M0 placeholder: single-locale message table plus the
+  select-default contract (`Resolve_Select`). The resolver that formats
+  messages lands in M2.
+- `Fluent.Resource` — M0 placeholder: multi-bundle fallback chain
+  (`Best_Match`, exact tag equality only). Locale negotiation semantics
+  land in M3.
 - `Fluent.Locale` — BCP-47 tags and plural categories (English-only
-  fallback in M0; CLDR tables in M3).
+  fallback until the CLDR tables land in M3).
 - `Fluent.Unicode` — VSS `Virtual_String` conversions
   (`SPARK_Mode => Off` by design; everything else is Silver).
 - `Fluent.Errors` — error kinds as values, never raised.
