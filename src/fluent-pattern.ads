@@ -145,13 +145,13 @@ is
    --  and decoded text slice, and the ref pools hold the ordered
    --  child lists. Counts tally used slots.
    type Pattern_Tree is record
-      Elements   : Element_Array;
+      Elements   : Element_Array := [others => <>];
       Element_Count : Natural range 0 .. Max_Elements := 0;
-      Expressions : Expression_Array;
+      Expressions : Expression_Array := [others => <>];
       Expression_Count : Natural range 0 .. Max_Expressions := 0;
-      Variants   : Variant_Array;
+      Variants   : Variant_Array := [others => <>];
       Variant_Count : Natural range 0 .. Max_Variants := 0;
-      Arguments  : Argument_Array;
+      Arguments  : Argument_Array := [others => <>];
       Argument_Count : Natural range 0 .. Max_Arguments := 0;
       Element_Refs : Element_Ref_Array := [others => 0];
       Element_Ref_Count : Natural range 0 .. Max_Elements := 0;
@@ -180,6 +180,9 @@ is
        Pre => Source'First = 1
          and then Source'Length <= Syntax.Max_Source_Length
          and then Syntax.Is_Present (Span)
+         and then Span.First >= 1
+         and then Span.First <= Span.Last
+         and then Span.First >= Source'First
          and then Span.Last <= Source'Last;
 
    --  Reclassify entries whose value or attribute patterns are
