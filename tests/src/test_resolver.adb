@@ -959,6 +959,34 @@ package body Test_Resolver is
    end Check_Bomb;
 
    ------------------------------------------------------------------
+   --  Number formatting (default shape; the NUMBER surface is M2b)
+   ------------------------------------------------------------------
+
+   procedure Check_Numbers
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      B : Bundle;
+   begin
+      Load ("a = { 1 }" & ASCII.LF
+            & "b = { 1234.5 }" & ASCII.LF
+            & "c = { 1000000 }" & ASCII.LF
+            & "d = { 0.5 }" & ASCII.LF
+            & "e = { -2.5 }" & ASCII.LF
+            & "f = { 1.50 }" & ASCII.LF
+            & "g = { 1.2345 }" & ASCII.LF
+            & "h = { 1234 }" & ASCII.LF, B);
+      Expect (B, "a", "1", 0, "integer");
+      Expect (B, "b", "1,234.5", 0, "grouping and one fraction digit");
+      Expect (B, "c", "1,000,000", 0, "grouping");
+      Expect (B, "d", "0.5", 0, "leading zero");
+      Expect (B, "e", "-2.5", 0, "negative");
+      Expect (B, "f", "1.50", 0, "literal precision keeps trailing zero");
+      Expect (B, "g", "1.2345", 0, "literal precision above the default");
+      Expect (B, "h", "1,234", 0, "grouped integer");
+   end Check_Numbers;
+
+   ------------------------------------------------------------------
    --  AUnit plumbing
    ------------------------------------------------------------------
 
@@ -985,6 +1013,7 @@ package body Test_Resolver is
       Register_Routine (T, Check_Transform'Access, "transform");
       Register_Routine (T, Check_Object_Properties'Access, "object_properties");
       Register_Routine (T, Check_Bomb'Access, "bomb");
+      Register_Routine (T, Check_Numbers'Access, "numbers");
    end Register_Tests;
 
    overriding function Name (T : Case_Type) return AUnit.Message_String is
