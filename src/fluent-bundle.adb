@@ -1,41 +1,1280 @@
 --  Copyright 2026 Ryan
 --  SPDX-License-Identifier: Apache-2.0
+--
+--  Fluent.Bundle body — the M2a resolver.
+--
+--  Structure follows the reference resolver: expressions evaluate to
+--  values (text, number, or "none"), patterns render elements with
+--  isolation around placeables, selects pick a variant by value match
+--  and then by plural category, and terms open their own parameter
+--  scope. Errors never abort rendering except for the expansion limit
+--  (the Billion Laughs guard), which mirrors the reference's fatal
+--  RangeError and collapses the whole result to `{???}`.
+
+with Fluent.Pattern;
 
 package body Fluent.Bundle
   with SPARK_Mode => On
 is
 
-   function Empty_Bundle (Tag : Fluent.Locale.Locale_Tag) return Bundle
-   is
-      Result : Bundle;
+   package S renames Fluent.Syntax;
+   package P renames Fluent.Pattern;
+   use type S.Entry_Kind;
+   use type P.Element_Kind;
+   use type P.Variant_Key_Kind;
+
+   --  Reference limit: placeables expanded per format call.
+   Max_Placeables : constant := 100;
+
+   --  Unicode bidi isolation characters, as UTF-8 bytes (FSI, PDI).
+   FSI : constant String :=
+     Character'Val (16#E2#) & Character'Val (16#81#) & Character'Val (16#A8#);
+   PDI : constant String :=
+     Character'Val (16#E2#) & Character'Val (16#81#) & Character'Val (16#A9#);
+   Infinity_Mark : constant String :=
+     Character'Val (16#E2#) & Character'Val (16#88#) & Character'Val (16#9E#);
+
+   ------------------------------------------------------------------
+   --  Values
+   ------------------------------------------------------------------
+
+   function Make_Text (S : String) return Value is
+      Result : Value (Text_Value);
    begin
-      Result.Tag := Tag;
-      Result.Count := 0;
-      for I in Result.Slots'Range loop
-         Result.Slots (I).Present := False;
-         Result.Slots (I).Id_Len := 0;
-         Result.Slots (I).Value_Len := 0;
+      Result.Len := S'Length;
+      for K in 1 .. S'Length loop
+         Result.Text (K) := S (S'First + (K - 1));
       end loop;
       return Result;
-   end Empty_Bundle;
+   end Make_Text;
 
-   function Resolve_Select
-     (Selector      : Natural;
-      Keys          : Fluent.Syntax.Entry_Array;
-      Has_Default   : Boolean;
-      Default_Index : Natural) return Natural
+   function Make_Number
+     (N : Long_Float; Min_Fraction : Natural := 0) return Value
+   is
+      Result : Value (Number_Value);
+   begin
+      Result.Number := N;
+      Result.Min_Fraction := Min_Fraction;
+      return Result;
+   end Make_Number;
+
+   function Make_None (Fallback : String) return Value is
+      Result : Value (None_Value);
+   begin
+      Result.Fallback_Len := Fallback'Length;
+      for K in 1 .. Fallback'Length loop
+         Result.Fallback (K) := Fallback (Fallback'First + (K - 1));
+      end loop;
+      return Result;
+   end Make_None;
+
+   ------------------------------------------------------------------
+   --  Output sink
+   ------------------------------------------------------------------
+
+   type Sink is record
+      Buf      : String (1 .. Max_Output) := [others => ' '];
+      Len      : Natural range 0 .. Max_Output := 0;
+      Overflow : Boolean := False;
+   end record;
+
+   procedure Put (Out_Buf : in out Sink; Text : String) is
+   begin
+      if Out_Buf.Overflow or else Text'Length = 0 then
+         return;
+      end if;
+      if Out_Buf.Len + Text'Length > Max_Output then
+         Out_Buf.Overflow := True;
+         return;
+      end if;
+      Out_Buf.Buf (Out_Buf.Len + 1 .. Out_Buf.Len + Text'Length) := Text;
+      Out_Buf.Len := Out_Buf.Len + Text'Length;
+   end Put;
+
+   ------------------------------------------------------------------
+   --  Resolver context
+   ------------------------------------------------------------------
+
+   type Path_Array is array (1 .. Max_Depth + 2) of S.Text_Span;
+   type Tree_Array is array (1 .. Max_Depth + 1) of P.Pattern_Tree;
+
+   type Context is record
+      Errors     : Error_State;
+      Path       : Path_Array := [others => (First => 0, Last => 0)];
+      Path_Len   : Natural range 0 .. Max_Depth + 2 := 0;
+      Placeables : Natural := 0;
+      Aborted    : Boolean := False;
+      In_Term    : Boolean := False;
+      Term_Args  : Call_Array := [others => <>];
+      Term_Count : Natural range 0 .. Max_Call_Arguments := 0;
+   end record;
+
+   procedure Push (Ctx : in out Context; Span : S.Text_Span)
+     with Pre => Ctx.Path_Len < Ctx.Path'Last;
+
+   procedure Push (Ctx : in out Context; Span : S.Text_Span) is
+   begin
+      Ctx.Path_Len := Ctx.Path_Len + 1;
+      Ctx.Path (Ctx.Path_Len) := Span;
+   end Push;
+
+   procedure Pop (Ctx : in out Context)
+     with Pre => Ctx.Path_Len > 0;
+
+   procedure Pop (Ctx : in out Context) is
+   begin
+      Ctx.Path (Ctx.Path_Len) := (First => 0, Last => 0);
+      Ctx.Path_Len := Ctx.Path_Len - 1;
+   end Pop;
+
+   function In_Path (Ctx : Context; Span : S.Text_Span) return Boolean is
+   begin
+      for K in 1 .. Ctx.Path_Len loop
+         if Ctx.Path (K).First = Span.First
+           and then Ctx.Path (K).Last = Span.Last
+         then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end In_Path;
+
+   ------------------------------------------------------------------
+   --  Source / entry helpers
+   ------------------------------------------------------------------
+
+   function Slice (Source : String; Span : S.Text_Span) return String is
+   begin
+      if not S.Is_Present (Span) then
+         return "";
+      end if;
+      return Source (Span.First .. Span.Last);
+   end Slice;
+
+   function Name_Matches
+     (Name : S.Identifier_Text; Len : S.Identifier_Length;
+      Text : String) return Boolean
    is
    begin
-      --  M0 contract holder: default wins when present, else no selection.
-      --  M2 implements first-key-match then default then "{select}".
-      --  Selector/Keys are part of the M2 contract; M0 only honors default.
-      if Has_Default then
-         return Default_Index;
-      elsif Selector = Keys'Length and Keys'Length = Natural'Last then
-         return 0;
-      else
-         return 0;
+      if Len /= Text'Length then
+         return False;
       end if;
-   end Resolve_Select;
+      for K in 1 .. Len loop
+         if Name (K) /= Text (Text'First + (K - 1)) then
+            return False;
+         end if;
+      end loop;
+      return True;
+   end Name_Matches;
+
+   procedure Copy_Name
+     (Source : String;
+      Span   : S.Text_Span;
+      Name   : out S.Identifier_Text;
+      Len    : out S.Identifier_Length)
+   is
+   begin
+      Name := [others => ' '];
+      Len := 0;
+      if not S.Is_Present (Span) then
+         return;
+      end if;
+      Len := S.Identifier_Length (Span.Last - Span.First + 1);
+      for K in 1 .. Len loop
+         Name (K) := Source (Span.First + (K - 1));
+      end loop;
+   end Copy_Name;
+
+   procedure Find
+     (B : Bundle; Id : String; Is_Term : Boolean;
+      Index : out Natural; Found : out Boolean)
+   is
+      Want : constant S.Entry_Kind :=
+        (if Is_Term then S.Term else S.Message);
+   begin
+      Index := 0;
+      Found := False;
+      for K in 1 .. B.Count loop
+         if B.Entries (K).Kind = Want
+           and then Name_Matches
+             (B.Entries (K).Id, B.Entries (K).Id_Len, Id)
+         then
+            Index := K;
+            Found := True;
+            return;
+         end if;
+      end loop;
+   end Find;
+
+   procedure Find_Attribute
+     (B : Bundle; Index : Positive; Name : String;
+      Span : out S.Text_Span; Found : out Boolean)
+   is
+      E : S.Entry_Node renames B.Entries (Index);
+   begin
+      Span := (First => 0, Last => 0);
+      Found := False;
+      for A in 1 .. E.Attr_Count loop
+         if Name_Matches (E.Attrs (A).Id, E.Attrs (A).Id_Len, Name) then
+            Span := E.Attrs (A).Value;
+            Found := True;
+            return;
+         end if;
+      end loop;
+   end Find_Attribute;
+
+   function Has_Message (B : Bundle; Id : String) return Boolean is
+      Index : Natural;
+      Found : Boolean;
+   begin
+      Find (B, Id, False, Index, Found);
+      return Found;
+   end Has_Message;
+
+   function Has_Attribute
+     (B : Bundle; Id : String; Attribute : String) return Boolean
+   is
+      Index : Natural;
+      Found : Boolean;
+      Span  : S.Text_Span;
+   begin
+      Find (B, Id, False, Index, Found);
+      if not Found then
+         return False;
+      end if;
+      Find_Attribute (B, Index, Attribute, Span, Found);
+      pragma Unreferenced (Span);
+      return Found;
+   end Has_Attribute;
+
+   function Find_Function (B : Bundle; Name : String) return Natural is
+   begin
+      for K in 1 .. B.Functions.Count loop
+         if Name_Matches
+           (B.Functions.Names (K), B.Functions.Name_Lens (K), Name)
+         then
+            return K;
+         end if;
+      end loop;
+      return 0;
+   end Find_Function;
+
+   ------------------------------------------------------------------
+   --  Numbers
+   ------------------------------------------------------------------
+
+   procedure Parse_Decimal
+     (Text : String; Value : out Long_Float;
+      Precision : out Natural; Ok : out Boolean)
+   is
+      Pos         : Positive := Text'First;
+      Negative    : Boolean := False;
+      Mantissa    : Long_Long_Integer := 0;
+      Digit_Count : Natural := 0;
+      Frac        : Natural := 0;
+      Saw_Point   : Boolean := False;
+   begin
+      Value := 0.0;
+      Precision := 0;
+      Ok := False;
+      if Pos > Text'Last then
+         return;
+      end if;
+      if Text (Pos) = '-' then
+         Negative := True;
+         Pos := Pos + 1;
+      end if;
+      while Pos <= Text'Last loop
+         if Text (Pos) = '.' then
+            if Saw_Point then
+               return;
+            end if;
+            Saw_Point := True;
+         elsif Text (Pos) in '0' .. '9' then
+            if Digit_Count = 18 then
+               return;
+            end if;
+            Mantissa := Mantissa * 10
+              + Long_Long_Integer
+                  (Character'Pos (Text (Pos)) - Character'Pos ('0'));
+            Digit_Count := Digit_Count + 1;
+            if Saw_Point then
+               Frac := Frac + 1;
+            end if;
+         else
+            return;
+         end if;
+         Pos := Pos + 1;
+      end loop;
+      if Digit_Count = 0 then
+         return;
+      end if;
+      declare
+         Scale : Long_Long_Integer := 1;
+      begin
+         for K in 1 .. Frac loop
+            Scale := Scale * 10;
+         end loop;
+         Value := Long_Float (Mantissa) / Long_Float (Scale);
+      end;
+      if Negative then
+         Value := -Value;
+      end if;
+      Precision := Frac;
+      Ok := True;
+   end Parse_Decimal;
+
+   function Plural_Image (C : Fluent.Locale.Plural_Category) return String is
+   begin
+      case C is
+         when Fluent.Locale.Zero  => return "zero";
+         when Fluent.Locale.One   => return "one";
+         when Fluent.Locale.Two   => return "two";
+         when Fluent.Locale.Few   => return "few";
+         when Fluent.Locale.Many  => return "many";
+         when Fluent.Locale.Other => return "other";
+      end case;
+   end Plural_Image;
+
+   ------------------------------------------------------------------
+   --  String literal unescaping
+   ------------------------------------------------------------------
+
+   function Unescape (Source : String; Span : S.Text_Span) return String is
+      Buf : String (1 .. Max_Argument_Text);
+      N   : Natural := 0;
+
+      procedure Emit (C : Character) is
+      begin
+         if N < Max_Argument_Text then
+            N := N + 1;
+            Buf (N) := C;
+         end if;
+      end Emit;
+
+      procedure Emit_Code (Code : Natural) is
+         C : constant Natural :=
+           (if Code in 16#D800# .. 16#DFFF# then 16#FFFD# else Code);
+      begin
+         --  Lone surrogates become U+FFFD, as UTF-8 output does.
+         if C < 16#80# then
+            Emit (Character'Val (C));
+         elsif C < 16#800# then
+            Emit (Character'Val (16#C0# + C / 64));
+            Emit (Character'Val (16#80# + C mod 64));
+         elsif C < 16#10000# then
+            Emit (Character'Val (16#E0# + C / 4096));
+            Emit (Character'Val (16#80# + (C / 64) mod 64));
+            Emit (Character'Val (16#80# + C mod 64));
+         else
+            Emit (Character'Val (16#F0# + C / 262144));
+            Emit (Character'Val (16#80# + (C / 4096) mod 64));
+            Emit (Character'Val (16#80# + (C / 64) mod 64));
+            Emit (Character'Val (16#80# + C mod 64));
+         end if;
+      end Emit_Code;
+
+      procedure Hex_Value
+        (Text : String; Pos : Positive; Len : Natural;
+         Value : out Natural; Ok : out Boolean)
+      is
+         Result : Natural := 0;
+         D      : Natural;
+      begin
+         Value := 0;
+         Ok := False;
+         for K in 0 .. Len - 1 loop
+            if Pos + K > Text'Last then
+               return;
+            end if;
+            case Text (Pos + K) is
+               when '0' .. '9' =>
+                  D := Character'Pos (Text (Pos + K))
+                    - Character'Pos ('0');
+               when 'a' .. 'f' =>
+                  D := 10 + Character'Pos (Text (Pos + K))
+                    - Character'Pos ('a');
+               when 'A' .. 'F' =>
+                  D := 10 + Character'Pos (Text (Pos + K))
+                    - Character'Pos ('A');
+               when others =>
+                  return;
+            end case;
+            Result := Result * 16 + D;
+         end loop;
+         Value := Result;
+         Ok := True;
+      end Hex_Value;
+
+      Pos : Positive := Span.First;
+      Hex : Natural;
+      Ok  : Boolean;
+   begin
+      if not S.Is_Present (Span) then
+         return "";
+      end if;
+      while Pos <= Span.Last loop
+         if Source (Pos) /= '\' then
+            Emit (Source (Pos));
+            Pos := Pos + 1;
+         else
+            Pos := Pos + 1;
+            if Pos > Span.Last then
+               Emit ('\');
+               exit;
+            end if;
+            case Source (Pos) is
+               when '\' =>
+                  Emit ('\');
+                  Pos := Pos + 1;
+               when '"' =>
+                  Emit ('"');
+                  Pos := Pos + 1;
+               when 'u' =>
+                  Hex_Value (Source, Pos + 1, 4, Hex, Ok);
+                  if Ok then
+                     Emit_Code (Hex);
+                     Pos := Pos + 5;
+                  else
+                     Emit ('u');
+                     Pos := Pos + 1;
+                  end if;
+               when 'U' =>
+                  Hex_Value (Source, Pos + 1, 6, Hex, Ok);
+                  if Ok then
+                     Emit_Code (Hex);
+                     Pos := Pos + 7;
+                  else
+                     Emit ('U');
+                     Pos := Pos + 1;
+                  end if;
+               when others =>
+                  Emit (Source (Pos));
+                  Pos := Pos + 1;
+            end case;
+         end if;
+      end loop;
+      return Buf (1 .. N);
+   end Unescape;
+
+   ------------------------------------------------------------------
+   --  Forward declarations
+   ------------------------------------------------------------------
+
+   procedure Emit_Value
+     (B : Bundle; V : Value; Ctx : in out Context; Out_Buf : in out Sink);
+
+   procedure Eval_Expression
+     (B     : Bundle;
+      Id    : Natural;
+      Level : Natural;
+      Trees : in out Tree_Array;
+      Ctx   : in out Context;
+      Args  : Argument_Array;
+      Result : out Value);
+
+   procedure Render_Elements
+     (B     : Bundle;
+      First : Natural;
+      Count : Natural;
+      Level : Natural;
+      Trees : in out Tree_Array;
+      Ctx   : in out Context;
+      Args  : Argument_Array;
+      Out_Buf : in out Sink);
+
+   procedure Render_Pattern_Span
+     (B     : Bundle;
+      Span  : S.Text_Span;
+      Level : Natural;
+      Trees : in out Tree_Array;
+      Ctx   : in out Context;
+      Args  : Argument_Array;
+      Out_Buf : in out Sink;
+      Valid : out Boolean);
+
+   ------------------------------------------------------------------
+   --  Rendering
+   ------------------------------------------------------------------
+
+   procedure Emit_Text
+     (B : Bundle; Text : String; Out_Buf : in out Sink)
+   is
+      Buf : String (1 .. Max_Output);
+      Len : Natural := 0;
+   begin
+      if B.Transform = null then
+         Put (Out_Buf, Text);
+      else
+         B.Transform.all (Text, Buf, Len);
+         if Len <= Max_Output then
+            Put (Out_Buf, Buf (1 .. Len));
+         end if;
+      end if;
+   end Emit_Text;
+
+   procedure Render_Elements
+     (B     : Bundle;
+      First : Natural;
+      Count : Natural;
+      Level : Natural;
+      Trees : in out Tree_Array;
+      Ctx   : in out Context;
+      Args  : Argument_Array;
+      Out_Buf : in out Sink)
+   is
+      Tree    : P.Pattern_Tree renames Trees (Level);
+      Isolate : constant Boolean := B.Use_Isolating and then Count > 1;
+   begin
+      for K in 0 .. Count - 1 loop
+         exit when Ctx.Aborted;
+         declare
+            E : P.Element_Node renames
+              Tree.Elements (Tree.Element_Refs (First + K));
+         begin
+            if E.Kind = P.Text_Element then
+               if E.Text_Len > 0 then
+                  Emit_Text
+                    (B, String (Tree.Pool (E.Text_Off + 1
+                                           .. E.Text_Off + E.Text_Len)),
+                     Out_Buf);
+               end if;
+            else
+               Ctx.Placeables := Ctx.Placeables + 1;
+               if Ctx.Placeables > Max_Placeables then
+                  Ctx.Aborted := True;
+                  Fluent.Errors.Report (Ctx.Errors, Too_Large);
+                  return;
+               end if;
+               if Isolate then
+                  Put (Out_Buf, FSI);
+               end if;
+               declare
+                  V : Value;
+               begin
+                  Eval_Expression (B, E.Expr, Level, Trees, Ctx, Args, V);
+                  Emit_Value (B, V, Ctx, Out_Buf);
+               end;
+               if Isolate then
+                  Put (Out_Buf, PDI);
+               end if;
+            end if;
+         end;
+      end loop;
+   end Render_Elements;
+
+   procedure Emit_Value
+     (B : Bundle; V : Value; Ctx : in out Context; Out_Buf : in out Sink)
+   is
+   begin
+      case V.Kind is
+         when Text_Value =>
+            Put (Out_Buf, String (V.Text (1 .. V.Len)));
+         when None_Value =>
+            Put (Out_Buf, "{");
+            if V.Fallback_Len = 0 then
+               Put (Out_Buf, "???");
+            else
+               Put (Out_Buf, String (V.Fallback (1 .. V.Fallback_Len)));
+            end if;
+            Put (Out_Buf, "}");
+         when Number_Value =>
+            declare
+               Min  : constant Natural := V.Min_Fraction;
+               Max  : constant Natural := Natural'Max (Min, 3);
+               Buf  : String (1 .. 64);
+               Len  : Natural;
+               Good : Boolean;
+               Opts : constant Fluent.Locale.Number_Options :=
+                 (Use_Grouping => True,
+                  Minimum_Fraction_Digits => Min,
+                  Maximum_Fraction_Digits => Max);
+            begin
+               if V.Number /= V.Number then
+                  Put (Out_Buf, "NaN");
+               elsif abs V.Number > Long_Float'Last / 4.0 then
+                  if V.Number < 0.0 then
+                     Put (Out_Buf, "-");
+                  end if;
+                  Put (Out_Buf, Infinity_Mark);
+               else
+                  Fluent.Locale.Format_Number
+                    (B.Tag, V.Number, Opts, Buf, Len, Good);
+                  if Good then
+                     Put (Out_Buf, Buf (1 .. Len));
+                  else
+                     Fluent.Errors.Report (Ctx.Errors, Invalid_Option);
+                  end if;
+               end if;
+            end;
+      end case;
+   end Emit_Value;
+
+   procedure Render_Pattern_Span
+     (B     : Bundle;
+      Span  : S.Text_Span;
+      Level : Natural;
+      Trees : in out Tree_Array;
+      Ctx   : in out Context;
+      Args  : Argument_Array;
+      Out_Buf : in out Sink;
+      Valid : out Boolean)
+   is
+      Sources : constant String := B.Source (1 .. B.Source_Len);
+   begin
+      Valid := False;
+      if not S.Is_Present (Span) then
+         return;
+      end if;
+      P.Parse_Pattern (Sources, Span, Trees (Level), Valid);
+      if not Valid then
+         Fluent.Errors.Report (Ctx.Errors, Parse_Error);
+         return;
+      end if;
+      Render_Elements
+        (B, Trees (Level).First_Root_Element,
+         Trees (Level).Root_Element_Count, Level, Trees, Ctx, Args, Out_Buf);
+   end Render_Pattern_Span;
+
+   ------------------------------------------------------------------
+   --  Expression evaluation
+   ------------------------------------------------------------------
+
+   procedure Eval_Variable
+     (Name : String; Ctx : in out Context; Args : Argument_Array;
+      Result : out Value)
+   is
+   begin
+      if Ctx.In_Term then
+         for K in 1 .. Ctx.Term_Count loop
+            if Ctx.Term_Args (K).Is_Named
+              and then Name_Matches
+                (Ctx.Term_Args (K).Name, Ctx.Term_Args (K).Name_Len, Name)
+            then
+               Result := Ctx.Term_Args (K).Item;
+               return;
+            end if;
+         end loop;
+         --  Inside a term, unbound parameters are not errors.
+         Result := Make_None ("$" & Name);
+         return;
+      end if;
+
+      for K in Args'Range loop
+         if Name_Matches (Args (K).Name, Args (K).Name_Len, Name) then
+            Result := Args (K).Item;
+            return;
+         end if;
+      end loop;
+      Fluent.Errors.Report (Ctx.Errors, Unknown_Variable);
+      Result := Make_None ("$" & Name);
+   end Eval_Variable;
+
+   procedure Eval_Message
+     (B     : Bundle;
+      Name  : String;
+      Attr  : String;
+      Has_Attr : Boolean;
+      Level : Natural;
+      Trees : in out Tree_Array;
+      Ctx   : in out Context;
+      Args  : Argument_Array;
+      Result : out Value)
+   is
+      Index   : Natural;
+      Found   : Boolean;
+      Span    : S.Text_Span;
+      Scratch : Sink;
+      Valid   : Boolean;
+   begin
+      Find (B, Name, False, Index, Found);
+      if not Found then
+         Fluent.Errors.Report (Ctx.Errors, Unknown_Message);
+         Result := Make_None (Name);
+         return;
+      end if;
+
+      if Has_Attr then
+         Find_Attribute (B, Index, Attr, Span, Found);
+         if not Found then
+            Fluent.Errors.Report (Ctx.Errors, Unknown_Attribute);
+            Result := Make_None (Name & "." & Attr);
+            return;
+         end if;
+      else
+         Span := B.Entries (Index).Value;
+         if not S.Is_Present (Span) then
+            Fluent.Errors.Report (Ctx.Errors, Missing_Value);
+            Result := Make_None (Name);
+            return;
+         end if;
+      end if;
+
+      if In_Path (Ctx, Span) then
+         Fluent.Errors.Report (Ctx.Errors, Cyclic_Reference);
+         Result := Make_None ("???");
+         return;
+      end if;
+      if Level >= Max_Depth then
+         --  Reference-depth guard: fatal, like the placeable limit, so
+         --  one error is reported regardless of how many references
+         --  are still unwinding.
+         Ctx.Aborted := True;
+         Fluent.Errors.Report (Ctx.Errors, Too_Large);
+         Result := Make_None ("???");
+         return;
+      end if;
+
+      Push (Ctx, Span);
+      Render_Pattern_Span
+        (B, Span, Level + 1, Trees, Ctx, Args, Scratch, Valid);
+      Pop (Ctx);
+
+      if not Ctx.Aborted and then Scratch.Overflow then
+         Fluent.Errors.Report (Ctx.Errors, Too_Large);
+      end if;
+      Result := Make_Text (String (Scratch.Buf (1 .. Scratch.Len)));
+   end Eval_Message;
+
+   procedure Eval_Term
+     (B     : Bundle;
+      Id    : Natural;
+      Level : Natural;
+      Trees : in out Tree_Array;
+      Ctx   : in out Context;
+      Args  : Argument_Array;
+      Result : out Value)
+   is
+      Sources : constant String := B.Source (1 .. B.Source_Len);
+      E       : P.Expression_Node renames Trees (Level).Expressions (Id);
+      Name    : constant String := Slice (Sources, E.Term);
+      Attr    : constant String :=
+        (if E.Has_Term_Attribute
+         then Slice (Sources, E.Term_Attribute)
+         else "");
+      Index   : Natural;
+      Found   : Boolean;
+      Span    : S.Text_Span;
+      Scratch : Sink;
+      Valid   : Boolean;
+   begin
+      Find (B, Name, True, Index, Found);
+      if not Found then
+         Fluent.Errors.Report (Ctx.Errors, Unknown_Term);
+         Result := Make_None ("-" & Name);
+         return;
+      end if;
+
+      if E.Has_Term_Attribute then
+         Find_Attribute (B, Index, Attr, Span, Found);
+         if not Found then
+            Fluent.Errors.Report (Ctx.Errors, Unknown_Attribute);
+            Result := Make_None ("-" & Name & "." & Attr);
+            return;
+         end if;
+      else
+         Span := B.Entries (Index).Value;
+         if not S.Is_Present (Span) then
+            Fluent.Errors.Report (Ctx.Errors, Missing_Value);
+            Result := Make_None ("-" & Name);
+            return;
+         end if;
+      end if;
+
+      if In_Path (Ctx, Span) then
+         Fluent.Errors.Report (Ctx.Errors, Cyclic_Reference);
+         Result := Make_None ("???");
+         return;
+      end if;
+      if Level >= Max_Depth then
+         --  Reference-depth guard: fatal, like the placeable limit, so
+         --  one error is reported regardless of how many references
+         --  are still unwinding.
+         Ctx.Aborted := True;
+         Fluent.Errors.Report (Ctx.Errors, Too_Large);
+         Result := Make_None ("???");
+         return;
+      end if;
+
+      --  Every term reference opens a fresh parameter scope: positional
+      --  arguments are evaluated but not bound, and the previous term
+      --  scope is not restored afterwards (reference behaviour).
+      Ctx.In_Term := True;
+      Ctx.Term_Count := 0;
+      for K in 0 .. E.Argument_Count - 1 loop
+         declare
+            A : P.Argument_Node renames
+              Trees (Level).Arguments
+                (Trees (Level).Argument_Refs (E.First_Argument + K));
+            V : Value;
+         begin
+            Eval_Expression (B, A.Value, Level, Trees, Ctx, Args, V);
+            if A.Is_Named and then Ctx.Term_Count < Max_Call_Arguments then
+               Ctx.Term_Count := Ctx.Term_Count + 1;
+               Copy_Name
+                 (Sources, A.Name,
+                  Ctx.Term_Args (Ctx.Term_Count).Name,
+                  Ctx.Term_Args (Ctx.Term_Count).Name_Len);
+               Ctx.Term_Args (Ctx.Term_Count).Is_Named := True;
+               Ctx.Term_Args (Ctx.Term_Count).Item := V;
+            end if;
+         end;
+      end loop;
+
+      Push (Ctx, Span);
+      Render_Pattern_Span
+        (B, Span, Level + 1, Trees, Ctx, Args, Scratch, Valid);
+      Pop (Ctx);
+
+      Ctx.In_Term := False;
+      Ctx.Term_Count := 0;
+
+      if not Ctx.Aborted and then Scratch.Overflow then
+         Fluent.Errors.Report (Ctx.Errors, Too_Large);
+      end if;
+      Result := Make_Text (String (Scratch.Buf (1 .. Scratch.Len)));
+   end Eval_Term;
+
+   procedure First_Positional
+     (C : Call; Item : out Value; Found : out Boolean)
+   is
+   begin
+      Item := Make_None ("???");
+      Found := False;
+      for K in 1 .. C.Count loop
+         if not C.Items (K).Is_Named then
+            Item := C.Items (K).Item;
+            Found := True;
+            return;
+         end if;
+      end loop;
+   end First_Positional;
+
+   procedure Builtin_Number
+     (C : Call; Ctx : in out Context; Result : out Value)
+   is
+      Found : Boolean;
+      V     : Value;
+   begin
+      First_Positional (C, V, Found);
+      if not Found then
+         Fluent.Errors.Report (Ctx.Errors, Unsupported_Type);
+         Result := Make_None ("NUMBER()");
+         return;
+      end if;
+      case V.Kind is
+         when None_Value =>
+            Result := Make_None
+              ("NUMBER(" & String (V.Fallback (1 .. V.Fallback_Len)) & ")");
+         when Number_Value =>
+            --  M2a: the option surface is M2b; the value keeps its
+            --  literal precision.
+            Result := V;
+         when Text_Value =>
+            Fluent.Errors.Report (Ctx.Errors, Unsupported_Type);
+            Result := Make_None ("NUMBER()");
+      end case;
+   end Builtin_Number;
+
+   procedure Eval_Call
+     (B     : Bundle;
+      Id    : Natural;
+      Level : Natural;
+      Trees : in out Tree_Array;
+      Ctx   : in out Context;
+      Args  : Argument_Array;
+      Result : out Value)
+   is
+      Sources : constant String := B.Source (1 .. B.Source_Len);
+      E       : P.Expression_Node renames Trees (Level).Expressions (Id);
+      Name    : constant String := Slice (Sources, E.Function_Name);
+      Params  : Call;
+   begin
+      for K in 0 .. E.Function_Argument_Count - 1 loop
+         declare
+            A : P.Argument_Node renames
+              Trees (Level).Arguments
+                (Trees (Level).Argument_Refs
+                   (E.First_Function_Argument + K));
+            V : Value;
+         begin
+            Eval_Expression (B, A.Value, Level, Trees, Ctx, Args, V);
+            if Params.Count < Max_Call_Arguments then
+               Params.Count := Params.Count + 1;
+               Params.Items (Params.Count).Is_Named := A.Is_Named;
+               if A.Is_Named then
+                  Copy_Name
+                    (Sources, A.Name,
+                     Params.Items (Params.Count).Name,
+                     Params.Items (Params.Count).Name_Len);
+               end if;
+               Params.Items (Params.Count).Item := V;
+            end if;
+         end;
+      end loop;
+
+      if Name = "NUMBER" then
+         Builtin_Number (Params, Ctx, Result);
+         return;
+      elsif Name = "DATETIME" then
+         --  M2c: Temporal-shaped values and vendored zone rules.
+         Fluent.Errors.Report (Ctx.Errors, Unsupported_Construct);
+         Result := Make_None ("DATETIME()");
+         return;
+      end if;
+
+      declare
+         Index : constant Natural := Find_Function (B, Name);
+      begin
+         if Index = 0 then
+            Fluent.Errors.Report (Ctx.Errors, Unknown_Function);
+            Result := Make_None (Name & "()");
+            return;
+         end if;
+         if B.Functions.Handlers (Index) = null then
+            Fluent.Errors.Report (Ctx.Errors, Unsupported_Type);
+            Result := Make_None (Name & "()");
+            return;
+         end if;
+         Result := B.Functions.Handlers (Index).all (Params);
+      end;
+   end Eval_Call;
+
+   procedure Eval_Select
+     (B     : Bundle;
+      Id    : Natural;
+      Level : Natural;
+      Trees : in out Tree_Array;
+      Ctx   : in out Context;
+      Args  : Argument_Array;
+      Result : out Value)
+   is
+      Sources : constant String := B.Source (1 .. B.Source_Len);
+      E       : P.Expression_Node renames Trees (Level).Expressions (Id);
+      Sel     : Value;
+      Scratch : Sink;
+   begin
+      Eval_Expression (B, E.Selector, Level, Trees, Ctx, Args, Sel);
+
+      if Sel.Kind /= None_Value then
+         for K in 0 .. E.Variant_Count - 1 loop
+            declare
+               V        : P.Variant_Node renames
+                 Trees (Level).Variants
+                   (Trees (Level).Variant_Refs (E.First_Variant + K));
+               Key      : constant String := Slice (Sources, V.Key);
+               Key_Num  : Long_Float;
+               Key_Prec : Natural;
+               Parsed   : Boolean;
+               Matches  : Boolean := False;
+            begin
+               if not V.Is_Default then
+                  if V.Key_Kind = P.Number_Key then
+                     Parse_Decimal (Key, Key_Num, Key_Prec, Parsed);
+                     Matches :=
+                       Parsed
+                       and then Sel.Kind = Number_Value
+                       and then Sel.Number = Key_Num;
+                  elsif Sel.Kind = Text_Value then
+                     Matches :=
+                       Sel.Len = Key'Length
+                       and then String (Sel.Text (1 .. Sel.Len)) = Key;
+                  else
+                     Matches :=
+                       Key = Plural_Image
+                         (Fluent.Locale.Plural_Of_Number
+                            (B.Tag, Sel.Number));
+                  end if;
+               end if;
+               if Matches then
+                  Render_Elements
+                    (B, V.First_Element, V.Element_Count, Level,
+                     Trees, Ctx, Args, Scratch);
+                  Result := Make_Text
+                    (String (Scratch.Buf (1 .. Scratch.Len)));
+                  return;
+               end if;
+            end;
+         end loop;
+      end if;
+
+      --  Default variant.
+      for K in 0 .. E.Variant_Count - 1 loop
+         declare
+            V : P.Variant_Node renames
+              Trees (Level).Variants
+                (Trees (Level).Variant_Refs (E.First_Variant + K));
+         begin
+            if V.Is_Default then
+               Render_Elements
+                 (B, V.First_Element, V.Element_Count, Level,
+                  Trees, Ctx, Args, Scratch);
+               Result := Make_Text
+                 (String (Scratch.Buf (1 .. Scratch.Len)));
+               return;
+            end if;
+         end;
+      end loop;
+
+      Fluent.Errors.Report (Ctx.Errors, Invalid_Option);
+      Result := Make_None ("???");
+   end Eval_Select;
+
+   procedure Eval_Expression
+     (B     : Bundle;
+      Id    : Natural;
+      Level : Natural;
+      Trees : in out Tree_Array;
+      Ctx   : in out Context;
+      Args  : Argument_Array;
+      Result : out Value)
+   is
+      Sources : constant String := B.Source (1 .. B.Source_Len);
+      E       : P.Expression_Node renames Trees (Level).Expressions (Id);
+   begin
+      case E.Kind is
+         when P.String_Literal =>
+            Result := Make_Text (Unescape (Sources, E.Image));
+         when P.Number_Literal =>
+            declare
+               V    : Long_Float;
+               Prec : Natural;
+               Ok   : Boolean;
+            begin
+               Parse_Decimal (Slice (Sources, E.Number), V, Prec, Ok);
+               if Ok then
+                  Result := Make_Number (V, Prec);
+               else
+                  Fluent.Errors.Report (Ctx.Errors, Parse_Error);
+                  Result := Make_None ("???");
+               end if;
+            end;
+         when P.Variable_Reference =>
+            Eval_Variable (Slice (Sources, E.Variable), Ctx, Args, Result);
+         when P.Message_Reference =>
+            Eval_Message
+              (B, Slice (Sources, E.Message),
+               (if E.Has_Attribute
+                then Slice (Sources, E.Message_Attribute) else ""),
+               E.Has_Attribute, Level, Trees, Ctx, Args, Result);
+         when P.Term_Reference =>
+            Eval_Term (B, Id, Level, Trees, Ctx, Args, Result);
+         when P.Function_Reference =>
+            Eval_Call (B, Id, Level, Trees, Ctx, Args, Result);
+         when P.Nested_Placeable =>
+            Eval_Expression (B, E.Inner, Level, Trees, Ctx, Args, Result);
+         when P.Select_Expression =>
+            Eval_Select (B, Id, Level, Trees, Ctx, Args, Result);
+      end case;
+   end Eval_Expression;
+
+   ------------------------------------------------------------------
+   --  Bundle API
+   ------------------------------------------------------------------
+
+   function Empty_Bundle (Tag : Fluent.Locale.Locale_Tag) return Bundle is
+   begin
+      return (Tag           => Tag,
+              Source        => [others => ' '],
+              Source_Len    => 0,
+              Entries       => [others => (Kind => S.Blank, others => <>)],
+              Count         => 0,
+              Functions     => (Count     => 0,
+                                Names     => [others => [others => ' ']],
+                                Name_Lens => [others => 0],
+                                Handlers  => [others => null]),
+              Use_Isolating => True,
+              Transform     => null);
+   end Empty_Bundle;
+
+   procedure Create
+     (Tag     : Fluent.Locale.Locale_Tag;
+      Source  : String;
+      Entries : S.Entry_Array;
+      Count   : Natural;
+      Into    : out Bundle;
+      Status  : out Create_Status)
+   is
+   begin
+      Into := Empty_Bundle (Tag);
+      if Source'Length > Max_Source then
+         Status := Source_Too_Long;
+         return;
+      end if;
+      if Count > Max_Entries then
+         Status := Too_Many_Entries;
+         return;
+      end if;
+      for K in 1 .. Source'Length loop
+         Into.Source (K) := Source (Source'First + (K - 1));
+      end loop;
+      Into.Source_Len := Source'Length;
+      for K in 1 .. Count loop
+         Into.Entries (K) := Entries (Entries'First + (K - 1));
+      end loop;
+      Into.Count := Count;
+      Status := Ok;
+   end Create;
+
+   procedure Set_Isolating (Into : in out Bundle; Enabled : Boolean) is
+   begin
+      Into.Use_Isolating := Enabled;
+   end Set_Isolating;
+
+   procedure Set_Transform
+     (Into : in out Bundle; Handler : Transform_Handler)
+   is
+   begin
+      Into.Transform := Handler;
+   end Set_Transform;
+
+   procedure Add_Function
+     (Into    : in out Bundle;
+      Name    : String;
+      Handler : Function_Handler;
+      Ok      : out Boolean)
+   is
+      Index : Natural := 0;
+   begin
+      Ok := False;
+      if Handler = null or else Name'Length = 0 then
+         return;
+      end if;
+      for K in 1 .. Into.Functions.Count loop
+         if Name_Matches
+           (Into.Functions.Names (K), Into.Functions.Name_Lens (K), Name)
+         then
+            Index := K;
+            exit;
+         end if;
+      end loop;
+      if Index = 0 then
+         if Into.Functions.Count = Max_Functions then
+            return;
+         end if;
+         Into.Functions.Count := Into.Functions.Count + 1;
+         Index := Into.Functions.Count;
+      end if;
+      Into.Functions.Names (Index) := [others => ' '];
+      Into.Functions.Name_Lens (Index) := Name'Length;
+      for K in 1 .. Name'Length loop
+         Into.Functions.Names (Index) (K) := Name (Name'First + (K - 1));
+      end loop;
+      Into.Functions.Handlers (Index) := Handler;
+      Ok := True;
+   end Add_Function;
+
+   procedure Format_Entry
+     (B      : Bundle;
+      Root   : S.Text_Span;
+      Span   : S.Text_Span;
+      Args   : Argument_Array;
+      Into   : out String;
+      Length : out Natural;
+      Errors : in out Error_State)
+   is
+      Ctx     : Context;
+      Trees   : Tree_Array;
+      Out_Buf : Sink;
+      Valid   : Boolean;
+   begin
+      Into := [others => ' '];
+      Length := 0;
+      Ctx.Errors := Errors;
+      Push (Ctx, Root);
+      Render_Pattern_Span (B, Span, 1, Trees, Ctx, Args, Out_Buf, Valid);
+      Pop (Ctx);
+      Errors := Ctx.Errors;
+
+      if Ctx.Aborted then
+         if Into'Length >= 5 then
+            Into (Into'First .. Into'First + 4) := "{???}";
+            Length := 5;
+         else
+            Fluent.Errors.Report (Errors, Too_Large);
+         end if;
+         return;
+      end if;
+
+      if Out_Buf.Overflow then
+         Fluent.Errors.Report (Errors, Too_Large);
+      end if;
+
+      if Out_Buf.Len > Into'Length then
+         Fluent.Errors.Report (Errors, Too_Large);
+         return;
+      end if;
+      for K in 1 .. Out_Buf.Len loop
+         Into (K) := Out_Buf.Buf (K);
+      end loop;
+      Length := Out_Buf.Len;
+   end Format_Entry;
+
+   procedure Format
+     (B      : Bundle;
+      Id     : String;
+      Args   : Argument_Array;
+      Into   : out String;
+      Length : out Natural;
+      Errors : in out Error_State)
+   is
+      Index : Natural;
+      Found : Boolean;
+   begin
+      Into := [others => ' '];
+      Length := 0;
+      Find (B, Id, False, Index, Found);
+      if not Found then
+         Fluent.Errors.Report (Errors, Unknown_Message);
+         if Into'Length >= Id'Length + 2 then
+            Into (Into'First) := '{';
+            for K in 1 .. Id'Length loop
+               Into (Into'First + K) := Id (Id'First + (K - 1));
+            end loop;
+            Into (Into'First + Id'Length + 1) := '}';
+            Length := Id'Length + 2;
+         end if;
+         return;
+      end if;
+      if not S.Is_Present (B.Entries (Index).Value) then
+         Fluent.Errors.Report (Errors, Missing_Value);
+         if Into'Length >= 5 then
+            Into (Into'First .. Into'First + 4) := "{???}";
+            Length := 5;
+         end if;
+         return;
+      end if;
+      Format_Entry
+        (B, B.Entries (Index).Value, B.Entries (Index).Value,
+         Args, Into, Length, Errors);
+   end Format;
+
+   procedure Format_Attribute
+     (B         : Bundle;
+      Id        : String;
+      Attribute : String;
+      Args      : Argument_Array;
+      Into      : out String;
+      Length    : out Natural;
+      Errors    : in out Error_State)
+   is
+      Index : Natural;
+      Found : Boolean;
+      Span  : S.Text_Span;
+   begin
+      Into := [others => ' '];
+      Length := 0;
+      Find (B, Id, False, Index, Found);
+      if not Found then
+         Fluent.Errors.Report (Errors, Unknown_Message);
+         return;
+      end if;
+      Find_Attribute (B, Index, Attribute, Span, Found);
+      if not Found then
+         Fluent.Errors.Report (Errors, Unknown_Attribute);
+         return;
+      end if;
+      Format_Entry (B, Span, Span, Args, Into, Length, Errors);
+   end Format_Attribute;
 
 end Fluent.Bundle;
