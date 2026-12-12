@@ -11,6 +11,9 @@ repos:
     rev: v2.3.0
     hooks:
       - id: codespell
+        # Alire calls packages "crates"; codespell's dictionary suggests
+        # "create", which is wrong here.
+        args: ["--ignore-words-list=crate"]
   - repo: https://github.com/betterleaks/betterleaks
     rev: v1.9.0
     hooks:

@@ -7,7 +7,7 @@ Maintained by Ryan (`RyansOpenSourceRice`). Single maintainer; see
 
 ## Scope
 
-`fluent-translation-in-ada` is a Project Fluent (FTL) translation library
+`fluent-ftl-speaker` is a Project Fluent (FTL) translation library
 in Ada: resource parsing, message resolution with locale fallback, and
 locale services in pure Ada with SPARK Silver contracts. Upstream EBNF and
 fixture conformance is tracked in `SPECIFICATION.md`.

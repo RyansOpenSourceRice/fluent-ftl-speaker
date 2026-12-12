@@ -1,4 +1,4 @@
-# SPECIFICATION — fluent-translation-in-ada
+# SPECIFICATION — fluent-ftl-speaker
 
 ## 0. Scope
 

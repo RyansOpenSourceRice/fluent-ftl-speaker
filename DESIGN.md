@@ -1,4 +1,4 @@
-# DESIGN — fluent-translation-in-ada
+# DESIGN — fluent-ftl-speaker
 
 ## Choices
 

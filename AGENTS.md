@@ -1,4 +1,4 @@
-# AGENTS.md — fluent-translation-in-ada
+# AGENTS.md — fluent-ftl-speaker
 
 Per-project AI-guidance: the validated subset of Ryan's preferences that
 applies to this repo, plus how agents behave here. Design and contracts
