@@ -9,9 +9,9 @@ Ada (no ICU4C/host FFI). SPARK Silver throughout except `Fluent.Unicode`.
 Upstream conformance: `https://github.com/projectfluent/fluent`
 (`spec/fluent.ebnf`, `test/fixtures/*.ftl` + `*.json`).
 
-## 1. Public API (M0 contracts)
+## 1. Public API (M0–M2a contracts)
 
-- `Fluent` — version constants (`Version_Major/Minor/Patch` = 0.1.0).
+- `Fluent` — version constants (`Version_Major/Minor/Patch` = 0.2.0).
 - `Fluent.Errors` — `Error_Kind` (`None`, `Unknown_Message`,
   `Unknown_Attribute`, `Unknown_Term`, `Unknown_Function`,
   `Unknown_Variable`, `Missing_Value`, `Unsupported_Type`,
