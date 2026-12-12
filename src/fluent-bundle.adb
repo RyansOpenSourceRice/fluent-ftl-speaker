@@ -341,7 +341,7 @@ is
    ------------------------------------------------------------------
 
    function Unescape (Source : String; Span : S.Text_Span) return String is
-      Buf : String (1 .. Max_Argument_Text);
+      Buf : String (1 .. Max_Argument_Text) := [others => ' '];
       N   : Natural := 0;
 
       procedure Emit (C : Character) is
@@ -414,6 +414,8 @@ is
          return "";
       end if;
       while Pos <= Span.Last loop
+         pragma Loop_Variant (Increases => Pos);
+         pragma Loop_Invariant (Pos in Span.First .. Span.Last + 1);
          if Source (Pos) /= '\' then
             Emit (Source (Pos));
             Pos := Pos + 1;

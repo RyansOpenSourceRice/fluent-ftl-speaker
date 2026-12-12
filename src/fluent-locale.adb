@@ -62,6 +62,26 @@ is
       end if;
    end Plural_Of_Number;
 
+   --  Powers of ten up to the largest fraction precision. A table
+   --  keeps the scale out of a loop the prover would have to bound.
+   Powers_Of_Ten : constant array (0 .. 15) of Long_Long_Integer :=
+     (1,
+      10,
+      100,
+      1_000,
+      10_000,
+      100_000,
+      1_000_000,
+      10_000_000,
+      100_000_000,
+      1_000_000_000,
+      10_000_000_000,
+      100_000_000_000,
+      1_000_000_000_000,
+      10_000_000_000_000,
+      100_000_000_000_000,
+      1_000_000_000_000_000);
+
    procedure Format_Number
      (Tag     : Locale_Tag;
       Value   : Long_Float;
@@ -74,9 +94,9 @@ is
       --  M2a is the en-US default shape only: digits, grouping by
       --  three, and at most Maximum_Fraction_Digits after the point.
       --  M2b widens the option surface; M3a makes this locale-aware.
-      Max_Digits : constant Natural := Options.Maximum_Fraction_Digits;
-      Scale      : Long_Long_Integer := 1;
+      Eff_Digits : Natural := Options.Maximum_Fraction_Digits;
       Abs_Value  : Long_Float;
+      Scale      : Long_Long_Integer;
       Scaled     : Long_Long_Integer;
       Int_Part   : Long_Long_Integer;
       Frac       : Long_Long_Integer;
@@ -105,18 +125,26 @@ is
       if Value /= Value then
          return;
       end if;
-
-      for K in 1 .. Max_Digits loop
-         pragma Loop_Invariant (Scale <= 1_000_000_000_000_000);
-         Scale := Scale * 10;
-      end loop;
-
       Abs_Value := abs Value;
-      if Abs_Value > Long_Float (Long_Long_Integer'Last / 2) / Long_Float (Scale)
-      then
+      if Abs_Value > 1.0E15 then
+         --  Documented limit: beyond 10^15 a double has no fraction
+         --  digits to show, and the scaled integer would not fit.
          return;
       end if;
 
+      --  Keep Int_Part * 10^Eff inside Long_Long_Integer. High
+      --  precision at large magnitude has no representable digits
+      --  anyway (doubles carry ~16 significant digits).
+      Int_Part := Long_Long_Integer (Abs_Value);
+      while Eff_Digits > 0
+        and then
+          Int_Part > 4_000_000_000_000_000_000 / Powers_Of_Ten (Eff_Digits)
+      loop
+         pragma Loop_Variant (Decreases => Eff_Digits);
+         Eff_Digits := Eff_Digits - 1;
+      end loop;
+
+      Scale := Powers_Of_Ten (Eff_Digits);
       Scaled := Long_Long_Integer
         (Long_Float'Rounding (Abs_Value * Long_Float (Scale)));
       Int_Part := Scaled / Scale;
@@ -155,15 +183,15 @@ is
          end loop;
       end;
 
-      --  Fraction digits, padded to Max_Digits, trailing zeros
+      --  Fraction digits, padded to Eff_Digits, trailing zeros
       --  trimmed but never below Minimum_Fraction_Digits.
-      if Max_Digits > 0 then
+      if Eff_Digits > 0 then
          declare
             Digit_Buf : String (1 .. 15) := [others => '0'];
             Rest   : Long_Long_Integer := Frac;
-            Last   : Natural := Max_Digits;
+            Last   : Natural := Eff_Digits;
          begin
-            for K in reverse 1 .. Max_Digits loop
+            for K in reverse 1 .. Eff_Digits loop
                pragma Loop_Invariant (K <= 15);
                Digit_Buf (K) :=
                  Character'Val

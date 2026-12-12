@@ -127,9 +127,10 @@
 - Number formatting is the en-US default shape only in M2a. The
   reference formats through `Intl.NumberFormat`, which rounds the
   decimal value with half-away-from-zero and trims trailing fraction
-  zeros; this implementation scales by 10^maximumFractionDigits on
-  `Long_Float` and promises exactness only where the scaled value fits
-  a 64-bit integer. `'Copy_Sign` is avoided because the Why3
+  zeros; this implementation scales by 10^fractionDigits on
+  `Long_Float`, reduces the fraction digits when the magnitude would
+  push the scaled value out of 64 bits (a double carries ~16
+  significant digits anyway), and refuses magnitudes above 10^15. `'Copy_Sign` is avoided because the Why3
   translation lacks it (a prover crash, not a proof failure), so `-0`
   formats as `0`. M2b widens the option surface.
 - Parser divergence: `@fluent/bundle@0.19.1` ships its own small parser,
