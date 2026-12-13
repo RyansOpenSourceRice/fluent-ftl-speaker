@@ -1,0 +1,35 @@
+entry group-comment
+entry message message-reference-placeable
+pattern ok
+  placeable
+    expr message msg
+entry message term-reference-placeable
+pattern ok
+  placeable
+    expr term term
+entry message variable-reference-placeable
+pattern ok
+  placeable
+    expr variable var
+entry message function-reference-placeable
+pattern ok
+  placeable
+    expr message FUN
+entry group-comment
+entry message variable-reference-selector
+pattern ok
+  placeable
+    expr select
+      selector
+        expr variable var
+      variant *i:key
+        text Value
+entry comment
+entry junk
+junk-content message-reference-selector = {msg ->\n   *[key] Value\n}\n
+entry comment
+entry junk
+junk-content term-reference-selector = {-term ->\n   *[key] Value\n}\n
+entry comment
+entry junk
+junk-content function-expression-selector = {FUN ->\n   *[key] Value\n}\n

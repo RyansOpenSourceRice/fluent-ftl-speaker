@@ -1,0 +1,2 @@
+entry junk
+junk-content err01 = { "str\r\r# ERROR Unclosed StringLiteral\r\rr### This entire file uses CR as EOL.\r

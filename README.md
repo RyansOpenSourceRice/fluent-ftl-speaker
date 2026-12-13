@@ -89,8 +89,17 @@ resumes at the next entry. See `examples/` for runnable programs
 ```sh
 alr -n build
 ./scripts/prove.sh        # bounded Silver run (ulimit, steps, timeout)
-gprbuild -P tests/tests.gpr && ./bin/test_m0 && ./bin/test_m1a
-python3 tests/dump_expected.py tests/fixtures/upstream | diff - <(./bin/test_m1b)
+alr -n --chdir=tests build && ./bin/test_all
+```
+
+The AUnit suite lives in a test-only Alire crate (`tests/alire.toml`);
+AUnit never becomes a dependency of the library. Pattern dumps under
+`tests/expected/` and the fixture expectation table are generated from
+the upstream fixtures:
+
+```sh
+python3 tests/generate_expectations.py tests/fixtures/upstream tests/src
+python3 tests/dump_expected.py tests/fixtures/upstream --out-dir tests/expected
 ```
 
 ## Notice

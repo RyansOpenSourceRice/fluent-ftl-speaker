@@ -1,0 +1,119 @@
+entry message select-1tbs-inline
+pattern ok
+  placeable
+    expr select
+      selector
+        expr variable selector
+      variant *i:key
+        text Value
+entry message select-1tbs-newline
+pattern ok
+  placeable
+    expr select
+      selector
+        expr variable selector
+      variant *i:key
+        text Value
+entry message select-1tbs-indent
+pattern ok
+  placeable
+    expr select
+      selector
+        expr variable selector
+      variant *i:key
+        text Value
+entry message select-allman-inline
+pattern ok
+  placeable
+    expr select
+      selector
+        expr variable selector
+      variant *i:key
+        text Value
+      variant i:other
+        text Other
+entry message select-allman-newline
+pattern ok
+  placeable
+    expr select
+      selector
+        expr variable selector
+      variant *i:key
+        text Value
+entry message select-allman-indent
+pattern ok
+  placeable
+    expr select
+      selector
+        expr variable selector
+      variant *i:key
+        text Value
+entry message select-gnu-inline
+pattern ok
+  placeable
+    expr select
+      selector
+        expr variable selector
+      variant *i:key
+        text Value
+entry message select-gnu-newline
+pattern ok
+  placeable
+    expr select
+      selector
+        expr variable selector
+      variant *i:key
+        text Value
+entry message select-gnu-indent
+pattern ok
+  placeable
+    expr select
+      selector
+        expr variable selector
+      variant *i:key
+        text Value
+entry message select-no-indent
+pattern ok
+  placeable
+    expr select
+      selector
+        expr variable selector
+      variant *i:key
+        text Value
+      variant i:other
+        text Other
+entry message select-no-indent-multiline
+pattern ok
+  placeable
+    expr select
+      selector
+        expr variable selector
+      variant *i:key
+        text Value\nContinued
+      variant i:other
+        text Other\nMultiline
+entry comment
+entry junk
+junk-content select-no-indent-multiline = { $selector ->\n   *[key] Value\n
+entry junk
+junk-content Continued without indent.\n}\n\n
+entry message select-flat
+pattern ok
+  placeable
+    expr select
+      selector
+        expr variable selector
+      variant *i:key
+        text Value
+      variant i:other
+        text Other
+entry message select-flat-with-trailing-spaces
+pattern ok
+  placeable
+    expr select
+      selector
+        expr variable selector
+      variant *i:key
+        text Value
+      variant i:other
+        text Other

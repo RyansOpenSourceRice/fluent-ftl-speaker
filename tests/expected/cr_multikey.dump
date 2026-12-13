@@ -1,0 +1,3 @@
+entry message key01
+pattern ok
+  text Value 01\rerr02 = Value 02\r\r\r### This entire file uses CR as EOL.\r

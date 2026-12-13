@@ -1,35 +1,38 @@
 --  Copyright 2026 Ryan
 --  SPDX-License-Identifier: Apache-2.0
---
---  M1b differential driver: parses every vendored upstream .ftl
---  fixture and prints a canonical dump (entry kinds/ids, pattern
---  structure, junk content) for diffing against the canonical dump
---  generated from the upstream JSON fixtures. Not a pass/fail test;
---  exit status is always 0. tests/ is outside the proof projects, so
---  plain Ada (heap, Text_IO) is fine here.
 
-with Ada.Streams.Stream_IO;
 with Ada.Streams;
-with Ada.Text_IO;
-with Ada.Text_IO.Text_Streams;
+with Ada.Streams.Stream_IO;
+with AUnit;
+with AUnit.Assertions;
+with AUnit.Test_Cases;
 with Fixture_Expectations;
-with Fluent.Syntax;
 with Fluent.Pattern;
+with Fluent.Syntax;
 
-procedure Test_M1b is
+package body Test_Patterns is
+
    use Fluent.Syntax;
    use Fluent.Pattern;
 
-   --  Raw byte output. GNAT Text_IO maps Character (Latin-1) through
-   --  the locale/UTF-8 encoding under -gnatW8, which corrupts a byte
-   --  dump; stream attributes write bytes verbatim, so every byte
-   --  below goes through Raw/Raw_Line.
+   --  Canonical dumps are a few KiB each; the largest fixture peaks
+   --  well under a tenth of this, so the buffer is headroom, not a
+   --  limit callers see.
+   Max_Dump : constant := 262_144;
+   Out_Text : String (1 .. Max_Dump) := [others => ' '];
+   Out_Len  : Natural := 0;
+
+   --  Indexed assignment is a raw byte copy under -gnatW8; building
+   --  the dump through Text_IO or Unbounded_String would transcode
+   --  high bytes and break the byte comparison.
    procedure Raw (S : String) is
    begin
       if S'Length > 0 then
-         String'Write
-           (Ada.Text_IO.Text_Streams.Stream (Ada.Text_IO.Standard_Output),
-            S);
+         if Out_Len + S'Length > Max_Dump then
+            raise Program_Error with "pattern dump exceeds Max_Dump";
+         end if;
+         Out_Text (Out_Len + 1 .. Out_Len + S'Length) := S;
+         Out_Len := Out_Len + S'Length;
       end if;
    end Raw;
 
@@ -38,11 +41,7 @@ procedure Test_M1b is
       Raw (S & ASCII.LF);
    end Raw_Line;
 
-   --  Escape a slice for line-based diffing. Returned as one String
-   --  and emitted with a single Raw. NOTE: do not build it with
-   --  Unbounded_String per-Character Append: under -gnatW8 that
-   --  transcodes high bytes (Latin-1 to UTF-8). Indexed String
-   --  assignment is raw, so the buffer below is.
+   --  Escape a slice for line-based comparison, one byte at a time.
    function Escaped (S : String) return String
    is
       Buf : String (1 .. 2 * Natural'Max (S'Length, 1));
@@ -302,97 +301,187 @@ procedure Test_M1b is
       return Source (Start .. P - 1);
    end Junk_Slice;
 
-   procedure Dump_Fixture (Name : String) is
+   function Dump_Fixture (Name : String) return String is
+      use Ada.Streams.Stream_IO;
       Path : constant String := "tests/fixtures/" & Name & ".ftl";
-      F    : Ada.Streams.Stream_IO.File_Type;
+      F    : File_Type;
       File_Size : Natural;
    begin
-      Raw_Line ("=== " & Name);
-      Ada.Streams.Stream_IO.Open (F, Ada.Streams.Stream_IO.In_File, Path);
-      File_Size := Natural (Ada.Streams.Stream_IO.Size (F));
+      Out_Len := 0;
+      Open (F, In_File, Path);
+      File_Size := Natural (Size (F));
       declare
          Buf     : String (1 .. Natural'Max (File_Size, 1));
          Entries : Entry_Array (1 .. Max_Entries);
          Count   : Natural := 0;
          Junk_N  : Natural := 0;
-         use Ada.Streams.Stream_IO;
          use Ada.Streams;
       begin
          if File_Size > 0 then
             declare
-               Data : Ada.Streams.Stream_Element_Array
-                 (1 .. Ada.Streams.Stream_Element_Offset (File_Size));
-               Last : Ada.Streams.Stream_Element_Offset;
+               Data : Stream_Element_Array
+                 (1 .. Stream_Element_Offset (File_Size));
+               Last : Stream_Element_Offset;
             begin
-               Ada.Streams.Stream_IO.Read (F, Data, Last);
+               Read (F, Data, Last);
                for K in 1 .. File_Size loop
                   Buf (K) :=
-                    Character'Val
-                      (Data (Ada.Streams.Stream_Element_Offset (K)));
+                    Character'Val (Data (Stream_Element_Offset (K)));
                end loop;
             end;
          end if;
-         Ada.Streams.Stream_IO.Close (F);
+         Close (F);
          Parse_Resource (Buf (1 .. File_Size), Entries, Count, Junk_N);
          Validate_Resource (Buf (1 .. File_Size), Entries, Count);
          for K in 1 .. Count loop
-            begin
-               case Entries (K).Kind is
-                  when Message | Term =>
-                     Raw ("entry "
-                          & (if Entries (K).Kind = Message then "message "
-                             else "term "));
+            case Entries (K).Kind is
+               when Message | Term =>
+                  Raw ("entry "
+                       & (if Entries (K).Kind = Message then "message "
+                          else "term "));
+                  declare
+                     L : constant Natural := Entries (K).Id_Len;
+                     S : String (1 .. Natural'Max (L, 1));
+                  begin
+                     for C in 1 .. L loop
+                        S (C) := Entries (K).Id (C);
+                     end loop;
+                     Raw (Escaped (S (1 .. L)));
+                  end;
+                  Raw_Line ("");
+                  Dump_Pattern (Buf, Entries (K).Value, 0);
+                  for A in 1 .. Entries (K).Attr_Count loop
+                     Raw ("attribute ");
                      declare
-                        L : constant Natural := Entries (K).Id_Len;
-                        S : String (1 .. Natural'Max (L, 1));
+                        AL : constant Natural :=
+                          Entries (K).Attrs (A).Id_Len;
+                        AS : String (1 .. Natural'Max (AL, 1));
                      begin
-                        for C in 1 .. L loop
-                           S (C) := Entries (K).Id (C);
+                        for C in 1 .. AL loop
+                           AS (C) := Entries (K).Attrs (A).Id (C);
                         end loop;
-                        Raw (Escaped (S (1 .. L)));
+                        Raw (Escaped (AS (1 .. AL)));
                      end;
                      Raw_Line ("");
-                     Dump_Pattern (Buf, Entries (K).Value, 0);
-                     for A in 1 .. Entries (K).Attr_Count loop
-                        Raw ("attribute ");
-                        declare
-                           AL : constant Natural :=
-                             Entries (K).Attrs (A).Id_Len;
-                           AS : String (1 .. Natural'Max (AL, 1));
-                        begin
-                           for C in 1 .. AL loop
-                              AS (C) := Entries (K).Attrs (A).Id (C);
-                           end loop;
-                           Raw (Escaped (AS (1 .. AL)));
-                        end;
-                        Raw_Line ("");
-                        Dump_Pattern
-                          (Buf, Entries (K).Attrs (A).Value, 0);
-                     end loop;
-                  when Comment | Group_Comment | Resource_Comment =>
-                     Raw_Line ("entry "
-                               & (if Entries (K).Kind = Comment
-                                  then "comment"
-                                  elsif Entries (K).Kind = Group_Comment
-                                  then "group-comment"
-                                  else "resource-comment"));
-                  when Blank =>
-                     null;
-                  when Junk =>
-                     Raw_Line ("entry junk");
-                     Raw ("junk-content ");
-                     Raw (Escaped
-                       (Junk_Slice (Buf, Entries (K).Span.First_Line,
-                                   Entries (K).Span.Last_Line)));
-                     Raw_Line ("");
-               end case;
-            end;
+                     Dump_Pattern (Buf, Entries (K).Attrs (A).Value, 0);
+                  end loop;
+               when Comment | Group_Comment | Resource_Comment =>
+                  Raw_Line ("entry "
+                            & (if Entries (K).Kind = Comment
+                               then "comment"
+                               elsif Entries (K).Kind = Group_Comment
+                               then "group-comment"
+                               else "resource-comment"));
+               when Blank =>
+                  null;
+               when Junk =>
+                  Raw_Line ("entry junk");
+                  Raw ("junk-content ");
+                  Raw (Escaped
+                    (Junk_Slice (Buf, Entries (K).Span.First_Line,
+                                 Entries (K).Span.Last_Line)));
+                  Raw_Line ("");
+            end case;
          end loop;
       end;
+      return Out_Text (1 .. Out_Len);
    end Dump_Fixture;
 
-begin
-   for I in 1 .. Fixture_Expectations.Fixture_Count loop
-      Dump_Fixture (Fixture_Expectations.Fixture_Name (I));
-   end loop;
-end Test_M1b;
+   --  Read the expected dump for one fixture (byte-exact).
+   function Expected_Dump (Name : String) return String is
+      use Ada.Streams.Stream_IO;
+      Path : constant String := "tests/expected/" & Name & ".dump";
+      F    : File_Type;
+      Size : Natural;
+   begin
+      Open (F, In_File, Path);
+      Size := Natural (Ada.Streams.Stream_IO.Size (F));
+      declare
+         Buf  : String (1 .. Natural'Max (Size, 1));
+         Data : Ada.Streams.Stream_Element_Array
+           (1 .. Ada.Streams.Stream_Element_Offset (Natural'Max (Size, 1)));
+         Last : Ada.Streams.Stream_Element_Offset;
+      begin
+         if Size > 0 then
+            Ada.Streams.Stream_IO.Read (F, Data, Last);
+            for K in 1 .. Size loop
+               Buf (K) :=
+                 Character'Val
+                   (Data (Ada.Streams.Stream_Element_Offset (K)));
+            end loop;
+         end if;
+         Close (F);
+         return Buf (1 .. Size);
+      end;
+   end Expected_Dump;
+
+   --  First line where two dumps differ (1-based), for failure messages.
+   function First_Diff_Line (A, B : String; Line : Natural) return Natural is
+      LA : Natural := Line;
+      LB : Natural := Line;
+   begin
+      for I in 1 .. Natural'Min (A'Length, B'Length) loop
+         if A (A'First + I - 1) /= B (B'First + I - 1) then
+            return LA;
+         end if;
+         if A (A'First + I - 1) = ASCII.LF then
+            LA := LA + 1;
+            LB := LB + 1;
+         end if;
+      end loop;
+      return Natural'Max (LA, LB);
+   end First_Diff_Line;
+
+   type Case_Type is new AUnit.Test_Cases.Test_Case with null record;
+
+   overriding procedure Register_Tests (T : in out Case_Type);
+
+   overriding function Name (T : Case_Type) return AUnit.Message_String;
+
+   procedure Check_Fixture_Dumps
+     (T : in out AUnit.Test_Cases.Test_Case'Class);
+
+   overriding procedure Register_Tests (T : in out Case_Type) is
+      use AUnit.Test_Cases.Registration;
+   begin
+      Register_Routine (T, Check_Fixture_Dumps'Access, "fixture dumps");
+   end Register_Tests;
+
+   overriding function Name (T : Case_Type) return AUnit.Message_String is
+      pragma Unreferenced (T);
+   begin
+      return new String'("patterns");
+   end Name;
+
+   procedure Check_Fixture_Dumps
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      use AUnit.Assertions;
+   begin
+      for I in 1 .. Fixture_Expectations.Fixture_Count loop
+         declare
+            Name     : constant String :=
+              Fixture_Expectations.Fixture_Name (I);
+            Actual   : constant String := Dump_Fixture (Name);
+            Expected : constant String := Expected_Dump (Name);
+         begin
+            Assert
+              (Actual = Expected,
+               Name & ": dump differs"
+               & (if Actual = Expected then ""
+                  else " at line"
+                    & First_Diff_Line (Expected, Actual, 1)'Image));
+         end;
+      end loop;
+   end Check_Fixture_Dumps;
+
+   function Suite return AUnit.Test_Suites.Access_Test_Suite is
+      S : constant AUnit.Test_Suites.Access_Test_Suite :=
+        AUnit.Test_Suites.New_Suite;
+   begin
+      AUnit.Test_Suites.Add_Test (S, new Case_Type);
+      return S;
+   end Suite;
+
+end Test_Patterns;

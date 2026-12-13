@@ -73,8 +73,9 @@
   sibling indented text is kept verbatim (`multiline_values`
   key12/key13), and a single-line fresh value strips its full indent.
   GNAT `Text_IO` transcoding (Latin-1 → UTF-8 under `-gnatW8`) is
-  avoided in test byte-dumps by writing through
-  `Text_Streams.Stream_IO` (`String'Write`, raw bytes).
+  avoided in test byte-dumps by building them with indexed `String`
+  assignment (raw bytes) and reading the expected files through
+  `Stream_IO`; nothing in the comparison path goes through `Text_IO`.
 - Entry-boundary rules that go beyond the EBNF text but match reference
   behavior (verified against upstream fixtures): a `{` line at column 0
   continues/starts a value (multi-line placeables); while brace depth is
@@ -82,8 +83,10 @@
   literals with `\` escapes do not affect depth and never span lines.
   Lines starting with `[` or `*` at depth 0 never continue a value
   (variants belong to selects, parsed in M1b). Invalid patterns still
-  produce entry-boundary mismatches versus the JSON fixtures; those
-  fixtures are deferred to M1b, where validation makes boundaries exact.
+  produce entry-boundary mismatches versus the JSON fixtures unless the
+  entry table is validated first, which `Validate_Resource` does; the
+  entry suite validates before comparing, so all 39 fixtures are
+  checked and none are skipped.
 - Single-`#` comment attachment happens only when the following
   message/term parses successfully; otherwise the group stays standalone
   and the entry attempt becomes Junk (matches fixtures).
@@ -92,6 +95,31 @@
   The overflow is structural — §29 mandates the files — so the reason is
   recorded here rather than worked around.
 
+## Test harness
+
+- Suites live in a separate Alire crate (`tests/alire.toml`) pinned to
+  the parent with `[[pins]] fluent_ftl_speaker = { path = ".." }`. That
+  is the only way to keep AUnit (GPL-3.0-or-later WITH GCC-exception-3.1)
+  out of the published crate's dependency graph: `alr -n show --solve`
+  at the root must stay free of `aunit`. The test crate declares
+  `project-files = ["tests.gpr"]` so `alr --chdir=tests build` builds the
+  library as a dependency and the suite against it.
+- Three AUnit cases, split by the layer they check: `units` (former M0
+  driver), `entries` (former M1a driver, now parsing + validating all 39
+  fixtures), `patterns` (former M1b differential, now in-process). The
+  runner uses `Test_Runner_With_Status` and maps `Failure` to a non-zero
+  exit status; AUnit's default runner exits 0 on failed assertions, which
+  would make a red suite look green in CI.
+- Expected pattern dumps are committed as bytes under
+  `tests/expected/<fixture>.dump`, generated from the upstream JSON by
+  `tests/dump_expected.py --out-dir`. Files rather than generated Ada
+  constants because the dumps contain raw UTF-8 and control bytes;
+  literals would either transcode or need per-byte encoding. The
+  generator keeps its old stdout mode for ad-hoc diffs.
+- Fixture expectations are still generated Ada (`fixture_expectations.*`)
+  because they are pure identifiers and kinds; the deferral mechanism is
+  gone now that validation makes every fixture's entry boundary exact.
+
 ## CI shape (§29)
 
 - `pre-commit`: codespell + secret scan (Betterleaks `AikidoSec/betterleaks
@@ -99,7 +127,8 @@
   runs in CI on every push; it cannot run in this dev environment
   (sandboxed git cannot fetch hook repos), so CI is the enforcement point.
 - GitHub Actions `ci`: `pre-commit` gate, `build` (Alire), `prove`
-  (Silver level 2, checks-as-errors), `test` (M0 + M1a executables),
+  (Silver level 2, checks-as-errors), `test` (AUnit suite via the
+  test-only crate),
   `sast` (OpenGrep via `platform-sec/opengrep-action`). No schedules
   (shared-runner capacity); push + PR only. M0 CI never passed
   (wrong `setup-alire` tag, wrong OpenGrep action, missing Alire env in

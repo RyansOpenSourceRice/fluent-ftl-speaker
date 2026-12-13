@@ -103,9 +103,10 @@ Upstream conformance: `https://github.com/projectfluent/fluent`
 ## 3. Milestones
 
 - M0: this file + contracts + Silver proof (37 checks) + repo floor.
-- M1a: entry-level parser; entry/attribute/comment structure vs 21
-  all-valid upstream fixtures (entry-kind + identifier sequences);
-  18 pattern-semantic fixtures deferred with reasons, re-enabled in M1b.
+- M1a: entry-level parser; entry/attribute/comment structure against the
+  upstream fixtures (entry-kind + identifier sequences). The suite now
+  validates patterns before comparing, so all 39 fixtures are checked
+  rather than the 21 that need no validation.
 - M1b (done): full EBNF patterns; entry/pattern/placeable coverage with full
   structural AST-vs-JSON comparison (39/39 upstream fixtures byte-identical);
   invalid patterns become Junk; discontinued variant-list syntax

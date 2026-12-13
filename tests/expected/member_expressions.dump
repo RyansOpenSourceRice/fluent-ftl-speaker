@@ -1,0 +1,20 @@
+entry group-comment
+entry message message-attribute-expression-placeable
+pattern ok
+  placeable
+    expr message msg.attr
+entry comment
+entry junk
+junk-content term-attribute-expression-placeable = {-term.attr}\n\n\n
+entry group-comment
+entry message term-attribute-expression-selector
+pattern ok
+  placeable
+    expr select
+      selector
+        expr term term.attr
+      variant *i:key
+        text Value
+entry comment
+entry junk
+junk-content message-attribute-expression-selector = {msg.attr ->\n   *[key] Value\n}\n

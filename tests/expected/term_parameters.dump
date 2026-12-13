@@ -1,0 +1,35 @@
+entry term term
+pattern ok
+  placeable
+    expr select
+      selector
+        expr variable arg
+      variant *i:key
+        text Value
+entry message key01
+pattern ok
+  placeable
+    expr term term
+entry message key02
+pattern ok
+  placeable
+    expr term term
+      args 0
+entry message key03
+pattern ok
+  placeable
+    expr term term
+      args 1
+        arg arg
+          expr number 1
+entry message key04
+pattern ok
+  placeable
+    expr term term
+      args 3
+        arg -
+          expr string positional
+        arg narg1
+          expr number 1
+        arg narg2
+          expr number 2

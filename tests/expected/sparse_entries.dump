@@ -1,0 +1,27 @@
+entry message key01
+pattern ok
+  text Value
+entry message key02
+pattern none
+attribute attr
+pattern ok
+  text Attribute
+entry message key03
+pattern ok
+  text Value\nContinued\n\n\nOver multiple\nLines
+attribute attr
+pattern ok
+  text Attribute
+entry message key05
+pattern ok
+  text Value
+entry message key06
+pattern ok
+  placeable
+    expr select
+      selector
+        expr number 1
+      variant i:one
+        text One
+      variant *i:two
+        text Two

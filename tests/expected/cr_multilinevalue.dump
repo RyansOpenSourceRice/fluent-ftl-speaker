@@ -1,0 +1,3 @@
+entry message key01
+pattern ok
+  text \r\r    Value 03\r    Continued\r\r    and continued\r    \r    and continued\r\r    .title = Title\r\r\r### This entire file uses CR as EOL.\r

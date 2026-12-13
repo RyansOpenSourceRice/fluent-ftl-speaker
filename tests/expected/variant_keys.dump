@@ -1,0 +1,41 @@
+entry message simple-identifier
+pattern ok
+  placeable
+    expr select
+      selector
+        expr variable sel
+      variant *i:key
+        text value
+entry message identifier-surrounded-by-whitespace
+pattern ok
+  placeable
+    expr select
+      selector
+        expr variable sel
+      variant *i:key
+        text value
+entry message int-number
+pattern ok
+  placeable
+    expr select
+      selector
+        expr variable sel
+      variant *n:1
+        text value
+entry message float-number
+pattern ok
+  placeable
+    expr select
+      selector
+        expr variable sel
+      variant *n:3.14
+        text value
+entry comment
+entry junk
+junk-content invalid-identifier =\n    { $sel ->\n       *[two words] value\n    }\n\n
+entry comment
+entry junk
+junk-content invalid-int =\n    { $sel ->\n       *[1 apple] value\n    }\n\n
+entry comment
+entry junk
+junk-content invalid-int =\n    { $sel ->\n       *[3.14 apples] value\n    }\n

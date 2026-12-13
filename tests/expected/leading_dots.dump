@@ -1,0 +1,97 @@
+entry message key01
+pattern ok
+  text .Value
+entry message key02
+pattern ok
+  text …Value
+entry message key03
+pattern ok
+  placeable
+    expr string .
+  text Value
+entry message key04
+pattern ok
+  placeable
+    expr string .
+  text Value
+entry message key05
+pattern ok
+  text Value\n
+  placeable
+    expr string .
+  text Continued
+entry message key06
+pattern ok
+  text .Value\n
+  placeable
+    expr string .
+  text Continued
+entry message key07
+pattern ok
+  text Value
+entry junk
+junk-content     .Continued\n\n
+entry comment
+entry junk
+junk-content key08 =\n    .Value\n\n
+entry comment
+entry junk
+junk-content key09 =\n    .Value\n    Continued\n\n
+entry message key10
+pattern none
+attribute Value
+pattern ok
+  text which is an attribute\nContinued
+entry message key11
+pattern ok
+  placeable
+    expr string .
+  text Value = which looks like an attribute\nContinued
+entry message key12
+pattern none
+attribute accesskey
+pattern ok
+  text A
+entry message key13
+pattern none
+attribute attribute
+pattern ok
+  text .Value
+entry message key14
+pattern none
+attribute attribute
+pattern ok
+  placeable
+    expr string .
+  text Value
+entry message key15
+pattern ok
+  placeable
+    expr select
+      selector
+        expr number 1
+      variant i:one
+        text .Value
+      variant *i:other
+        placeable
+          expr string .
+        text Value
+entry comment
+entry junk
+junk-content key16 =\n    { 1 ->\n       *[one]\n           .Value\n    }\n\n
+entry comment
+entry junk
+junk-content key17 =\n    { 1 ->\n       *[one] Value\n           .Continued\n    }\n\n
+entry comment
+entry junk
+junk-content key18 =\n.Value\n\n
+entry message key19
+pattern none
+attribute attribute
+pattern ok
+  text Value\nContinued
+entry message key20
+pattern ok
+  placeable
+    expr string .
+  text Value

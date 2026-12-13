@@ -1,0 +1,103 @@
+entry message int-zero
+pattern ok
+  placeable
+    expr number 0
+entry message int-positive
+pattern ok
+  placeable
+    expr number 1
+entry message int-negative
+pattern ok
+  placeable
+    expr number -1
+entry message int-negative-zero
+pattern ok
+  placeable
+    expr number -0
+entry message int-positive-padded
+pattern ok
+  placeable
+    expr number 01
+entry message int-negative-padded
+pattern ok
+  placeable
+    expr number -01
+entry message int-zero-padded
+pattern ok
+  placeable
+    expr number 00
+entry message int-negative-zero-padded
+pattern ok
+  placeable
+    expr number -00
+entry message float-zero
+pattern ok
+  placeable
+    expr number 0.0
+entry message float-positive
+pattern ok
+  placeable
+    expr number 0.01
+entry message float-positive-one
+pattern ok
+  placeable
+    expr number 1.03
+entry message float-positive-without-fraction
+pattern ok
+  placeable
+    expr number 1.000
+entry message float-negative
+pattern ok
+  placeable
+    expr number -0.01
+entry message float-negative-one
+pattern ok
+  placeable
+    expr number -1.03
+entry message float-negative-zero
+pattern ok
+  placeable
+    expr number -0.0
+entry message float-negative-without-fraction
+pattern ok
+  placeable
+    expr number -1.000
+entry message float-positive-padded-left
+pattern ok
+  placeable
+    expr number 01.03
+entry message float-positive-padded-right
+pattern ok
+  placeable
+    expr number 1.0300
+entry message float-positive-padded-both
+pattern ok
+  placeable
+    expr number 01.0300
+entry message float-negative-padded-left
+pattern ok
+  placeable
+    expr number -01.03
+entry message float-negative-padded-right
+pattern ok
+  placeable
+    expr number -1.0300
+entry message float-negative-padded-both
+pattern ok
+  placeable
+    expr number -01.0300
+entry group-comment
+entry junk
+junk-content err01 = {1.}\n
+entry junk
+junk-content err02 = {.02}\n
+entry junk
+junk-content err03 = {1.02.03}\n
+entry junk
+junk-content err04 = {1. 02}\n
+entry junk
+junk-content err05 = {1 .02}\n
+entry junk
+junk-content err06 = {- 1}\n
+entry junk
+junk-content err07 = {1,02}\n

@@ -10,6 +10,8 @@
 /obj/
 /lib/
 /bin/
+/tests/alire/
+/tests/config/
 
 # GNATprove output
 *.spark

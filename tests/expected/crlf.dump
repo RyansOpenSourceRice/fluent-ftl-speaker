@@ -1,0 +1,15 @@
+entry message key01
+pattern ok
+  text Value 01
+entry message key02
+pattern ok
+  text Value 02\nContinued\n\nand continued\n\nand continued
+attribute title
+pattern ok
+  text Title
+entry comment
+entry junk
+junk-content err03 = { "str\r\n\r\n
+entry comment
+entry junk
+junk-content err04 = { $sel -> }\r\n

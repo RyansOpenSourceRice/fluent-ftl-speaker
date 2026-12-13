@@ -1,0 +1,4 @@
+entry resource-comment
+entry message no-eol
+pattern ok
+  text No EOL

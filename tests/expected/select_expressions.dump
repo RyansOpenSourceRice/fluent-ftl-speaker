@@ -1,0 +1,71 @@
+entry message new-messages
+pattern ok
+  placeable
+    expr select
+      selector
+        expr function BUILTIN
+          args 0
+      variant n:0
+        text Zero
+      variant *i:other
+        placeable
+          expr string 
+        text Other
+entry message valid-selector-term-attribute
+pattern ok
+  placeable
+    expr select
+      selector
+        expr term term.case
+      variant *i:key
+        text value
+entry comment
+entry junk
+junk-content invalid-selector-term-value =\n    { -term ->\n       *[key] value\n    }\n\n
+entry comment
+entry junk
+junk-content invalid-selector-term-variant =\n    { -term(case: "nominative") ->\n       *[key] value\n    }\n\n
+entry comment
+entry junk
+junk-content invalid-selector-nested-expression =\n    { { 3 } ->\n        *[key] default\n    }\n\n
+entry comment
+entry junk
+junk-content invalid-selector-select-expression =\n    { { $sel ->\n        *[key] value\n        } ->\n        *[key] default\n    }\n\n
+entry message empty-variant
+pattern ok
+  placeable
+    expr select
+      selector
+        expr variable sel
+      variant *i:key
+        placeable
+          expr string 
+entry message reduced-whitespace
+pattern ok
+  placeable
+    expr select
+      selector
+        expr function FOO
+          args 0
+      variant *i:key
+        placeable
+          expr string 
+entry message nested-select
+pattern ok
+  placeable
+    expr select
+      selector
+        expr variable sel
+      variant *i:one
+        placeable
+          expr select
+            selector
+              expr variable sel
+            variant *i:two
+              text Value
+entry comment
+entry junk
+junk-content missing-selector =\n    {\n       *[key] Value\n    }\n\n
+entry comment
+entry junk
+junk-content missing-line-end =\n    { $sel ->\n        *[key] Value}\n
