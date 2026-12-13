@@ -63,9 +63,9 @@ Upstream conformance: `https://github.com/projectfluent/fluent`
   M2b widens the formatter. `Ok` is also False for values outside the
   representable range.
 - `Fluent.Bundle` (M2a) — fixed capacities (`Max_Source = 65_536`,
-  `Max_Entries = 128`, `Max_Arguments = 32`, `Max_Argument_Text = 8_192`,
-  `Max_Output = 8_192`, `Max_Depth = 8`, `Max_Functions = 8`,
-  `Max_Call_Arguments = 8`). `Value` is a discriminated record
+  `Max_Entries = 128`, `Max_Arguments = 32`, `Max_Argument_Text = 4_096`,
+  `Max_Output = 4_096`, `Max_Depth = 8`, `Max_Functions = 8`,
+  `Max_Call_Arguments = 4`). `Value` is a discriminated record
   (`Text`, `Number` with literal precision, `None` with a fallback
   token); `Argument` / `Argument_Array` are the caller's `$name`
   bindings. `Bundle` owns a copy of the source and the entry table

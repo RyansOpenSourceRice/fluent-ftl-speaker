@@ -108,11 +108,12 @@
 - Resolution is a straight port of the reference structure: patterns
   render into a caller sink, expressions evaluate to text/number/none,
   and referenced patterns are materialised into a scratch sink so a
-  select or a function argument can consume them as a value. The
-  pattern trees live in a fixed array of `Max_Depth + 1` trees inside
-  the format call (≈150 KiB of stack per call); this follows the M1b
-  rule that a tree is never a long-lived object, and keeps the public
-  API free of a workspace parameter. Declare bundles at library level.
+  select or a function argument can consume them as a value. Each
+  pattern render parses into a local tree, so a recursive frame holds
+  one tree (≈17 KiB) rather than a tree array; the depth guard bounds
+  the stack at ≈8 frames. This follows the M1b rule that a tree is
+  never a long-lived object and keeps the public API free of a
+  workspace parameter. Declare bundles at library level.
 - Cycles are tracked per *pattern span* rather than per entry, because
   the value pattern and an attribute pattern of the same message are
   distinct patterns in the reference; an attribute that references its
