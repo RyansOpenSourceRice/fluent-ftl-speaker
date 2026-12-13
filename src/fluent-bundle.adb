@@ -525,14 +525,33 @@ is
    is
       Isolate : constant Boolean := B.Use_Isolating and then Count > 1;
    begin
+      if First > P.Max_Elements or else Count > P.Max_Elements then
+         Fluent.Errors.Report (Ctx.Errors, Parse_Error);
+         return;
+      end if;
       for K in 0 .. Count - 1 loop
          exit when Ctx.Aborted;
          declare
-            E : constant P.Element_Node :=
-              Tree.Elements (Tree.Element_Refs (First + K));
+            Ref_Index : constant Natural := First + K;
          begin
+            if Ref_Index not in P.Element_Index then
+               Fluent.Errors.Report (Ctx.Errors, Parse_Error);
+               return;
+            end if;
+            declare
+               Ref : constant Natural := Tree.Element_Refs (Ref_Index);
+            begin
+               if Ref not in P.Element_Index then
+                  Fluent.Errors.Report (Ctx.Errors, Parse_Error);
+                  return;
+               end if;
+               declare
+                  E : constant P.Element_Node := Tree.Elements (Ref);
+               begin
             if E.Kind = P.Text_Element then
-               if E.Text_Len > 0 then
+               if E.Text_Len > 0
+                 and then E.Text_Off + E.Text_Len <= P.Max_Pooled_Text
+               then
                   Emit_Text
                     (B, String (Tree.Pool (E.Text_Off + 1
                                            .. E.Text_Off + E.Text_Len)),
@@ -558,6 +577,8 @@ is
                   Put (Out_Buf, PDI);
                end if;
             end if;
+               end;
+            end;
          end;
       end loop;
    end Render_Elements;
@@ -1026,42 +1047,50 @@ is
       Result : out Value)
    is
       Sources : constant String := B.Source (1 .. B.Source_Len);
-      E       : constant P.Expression_Node := Tree.Expressions (Id);
    begin
-      case E.Kind is
-         when P.String_Literal =>
-            Result := Make_Text (Unescape (Sources, E.Image));
-         when P.Number_Literal =>
-            declare
-               V    : Long_Float;
-               Prec : Natural;
-               Ok   : Boolean;
-            begin
-               Parse_Decimal (Slice (Sources, E.Number), V, Prec, Ok);
-               if Ok then
-                  Result := Make_Number (V, Prec);
-               else
-                  Fluent.Errors.Report (Ctx.Errors, Parse_Error);
-                  Result := Make_None ("???");
-               end if;
-            end;
-         when P.Variable_Reference =>
-            Eval_Variable (Slice (Sources, E.Variable), Ctx, Args, Result);
-         when P.Message_Reference =>
-            Eval_Message
-              (B, Slice (Sources, E.Message),
-               (if E.Has_Attribute
-                then Slice (Sources, E.Message_Attribute) else ""),
-               E.Has_Attribute, Depth, Ctx, Args, Result);
-         when P.Term_Reference =>
-            Eval_Term (B, Tree, Id, Depth, Ctx, Args, Result);
-         when P.Function_Reference =>
-            Eval_Call (B, Tree, Id, Depth, Ctx, Args, Result);
-         when P.Nested_Placeable =>
-            Eval_Expression (B, Tree, E.Inner, Depth, Ctx, Args, Result);
-         when P.Select_Expression =>
-            Eval_Select (B, Tree, Id, Depth, Ctx, Args, Result);
-      end case;
+      if Id not in P.Expression_Index then
+         Fluent.Errors.Report (Ctx.Errors, Parse_Error);
+         Result := Make_None ("???");
+         return;
+      end if;
+      declare
+         E : constant P.Expression_Node := Tree.Expressions (Id);
+      begin
+         case E.Kind is
+            when P.String_Literal =>
+               Result := Make_Text (Unescape (Sources, E.Image));
+            when P.Number_Literal =>
+               declare
+                  V    : Long_Float;
+                  Prec : Natural;
+                  Ok   : Boolean;
+               begin
+                  Parse_Decimal (Slice (Sources, E.Number), V, Prec, Ok);
+                  if Ok then
+                     Result := Make_Number (V, Prec);
+                  else
+                     Fluent.Errors.Report (Ctx.Errors, Parse_Error);
+                     Result := Make_None ("???");
+                  end if;
+               end;
+            when P.Variable_Reference =>
+               Eval_Variable (Slice (Sources, E.Variable), Ctx, Args, Result);
+            when P.Message_Reference =>
+               Eval_Message
+                 (B, Slice (Sources, E.Message),
+                  (if E.Has_Attribute
+                   then Slice (Sources, E.Message_Attribute) else ""),
+                  E.Has_Attribute, Depth, Ctx, Args, Result);
+            when P.Term_Reference =>
+               Eval_Term (B, Tree, Id, Depth, Ctx, Args, Result);
+            when P.Function_Reference =>
+               Eval_Call (B, Tree, Id, Depth, Ctx, Args, Result);
+            when P.Nested_Placeable =>
+               Eval_Expression (B, Tree, E.Inner, Depth, Ctx, Args, Result);
+            when P.Select_Expression =>
+               Eval_Select (B, Tree, Id, Depth, Ctx, Args, Result);
+         end case;
+      end;
    end Eval_Expression;
 
    ------------------------------------------------------------------
