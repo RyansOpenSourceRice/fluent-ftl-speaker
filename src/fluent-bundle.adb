@@ -96,7 +96,6 @@ is
    ------------------------------------------------------------------
 
    type Path_Array is array (1 .. Max_Depth + 2) of S.Text_Span;
-   type Tree_Array is array (1 .. Max_Depth + 1) of P.Pattern_Tree;
 
    type Context is record
       Errors     : Error_State;
@@ -468,19 +467,19 @@ is
 
    procedure Eval_Expression
      (B     : Bundle;
+      Tree  : P.Pattern_Tree;
       Id    : Natural;
-      Level : Natural;
-      Trees : in out Tree_Array;
+      Depth : Natural;
       Ctx   : in out Context;
       Args  : Argument_Array;
       Result : out Value);
 
    procedure Render_Elements
      (B     : Bundle;
+      Tree  : P.Pattern_Tree;
       First : Natural;
       Count : Natural;
-      Level : Natural;
-      Trees : in out Tree_Array;
+      Depth : Natural;
       Ctx   : in out Context;
       Args  : Argument_Array;
       Out_Buf : in out Sink);
@@ -488,8 +487,7 @@ is
    procedure Render_Pattern_Span
      (B     : Bundle;
       Span  : S.Text_Span;
-      Level : Natural;
-      Trees : in out Tree_Array;
+      Depth : Natural;
       Ctx   : in out Context;
       Args  : Argument_Array;
       Out_Buf : in out Sink;
@@ -517,10 +515,10 @@ is
 
    procedure Render_Elements
      (B     : Bundle;
+      Tree  : P.Pattern_Tree;
       First : Natural;
       Count : Natural;
-      Level : Natural;
-      Trees : in out Tree_Array;
+      Depth : Natural;
       Ctx   : in out Context;
       Args  : Argument_Array;
       Out_Buf : in out Sink)
@@ -531,15 +529,13 @@ is
          exit when Ctx.Aborted;
          declare
             E : constant P.Element_Node :=
-              Trees (Level).Elements
-                (Trees (Level).Element_Refs (First + K));
+              Tree.Elements (Tree.Element_Refs (First + K));
          begin
             if E.Kind = P.Text_Element then
                if E.Text_Len > 0 then
                   Emit_Text
-                    (B, String (Trees (Level).Pool
-                                  (E.Text_Off + 1
-                                   .. E.Text_Off + E.Text_Len)),
+                    (B, String (Tree.Pool (E.Text_Off + 1
+                                           .. E.Text_Off + E.Text_Len)),
                      Out_Buf);
                end if;
             else
@@ -555,7 +551,7 @@ is
                declare
                   V : Value;
                begin
-                  Eval_Expression (B, E.Expr, Level, Trees, Ctx, Args, V);
+                  Eval_Expression (B, Tree, E.Expr, Depth, Ctx, Args, V);
                   Emit_Value (B, V, Ctx, Out_Buf);
                end;
                if Isolate then
@@ -616,27 +612,27 @@ is
    procedure Render_Pattern_Span
      (B     : Bundle;
       Span  : S.Text_Span;
-      Level : Natural;
-      Trees : in out Tree_Array;
+      Depth : Natural;
       Ctx   : in out Context;
       Args  : Argument_Array;
       Out_Buf : in out Sink;
       Valid : out Boolean)
    is
       Sources : constant String := B.Source (1 .. B.Source_Len);
+      Tree    : P.Pattern_Tree;
    begin
       Valid := False;
       if not S.Is_Present (Span) then
          return;
       end if;
-      P.Parse_Pattern (Sources, Span, Trees (Level), Valid);
+      P.Parse_Pattern (Sources, Span, Tree, Valid);
       if not Valid then
          Fluent.Errors.Report (Ctx.Errors, Parse_Error);
          return;
       end if;
       Render_Elements
-        (B, Trees (Level).First_Root_Element,
-         Trees (Level).Root_Element_Count, Level, Trees, Ctx, Args, Out_Buf);
+        (B, Tree, Tree.First_Root_Element, Tree.Root_Element_Count,
+         Depth, Ctx, Args, Out_Buf);
    end Render_Pattern_Span;
 
    ------------------------------------------------------------------
@@ -678,8 +674,7 @@ is
       Name  : String;
       Attr  : String;
       Has_Attr : Boolean;
-      Level : Natural;
-      Trees : in out Tree_Array;
+      Depth : Natural;
       Ctx   : in out Context;
       Args  : Argument_Array;
       Result : out Value)
@@ -718,7 +713,7 @@ is
          Result := Make_None ("???");
          return;
       end if;
-      if Level >= Max_Depth then
+      if Depth >= Max_Depth then
          --  Reference-depth guard: fatal, like the placeable limit, so
          --  one error is reported regardless of how many references
          --  are still unwinding.
@@ -729,8 +724,7 @@ is
       end if;
 
       Push (Ctx, Span);
-      Render_Pattern_Span
-        (B, Span, Level + 1, Trees, Ctx, Args, Scratch, Valid);
+      Render_Pattern_Span (B, Span, Depth + 1, Ctx, Args, Scratch, Valid);
       Pop (Ctx);
 
       if not Ctx.Aborted and then Scratch.Overflow then
@@ -741,16 +735,15 @@ is
 
    procedure Eval_Term
      (B     : Bundle;
+      Tree  : P.Pattern_Tree;
       Id    : Natural;
-      Level : Natural;
-      Trees : in out Tree_Array;
+      Depth : Natural;
       Ctx   : in out Context;
       Args  : Argument_Array;
       Result : out Value)
    is
       Sources : constant String := B.Source (1 .. B.Source_Len);
-      E       : constant P.Expression_Node :=
-        Trees (Level).Expressions (Id);
+      E       : constant P.Expression_Node := Tree.Expressions (Id);
       Name    : constant String := Slice (Sources, E.Term);
       Attr    : constant String :=
         (if E.Has_Term_Attribute
@@ -790,7 +783,7 @@ is
          Result := Make_None ("???");
          return;
       end if;
-      if Level >= Max_Depth then
+      if Depth >= Max_Depth then
          --  Reference-depth guard: fatal, like the placeable limit, so
          --  one error is reported regardless of how many references
          --  are still unwinding.
@@ -808,11 +801,11 @@ is
       for K in 0 .. E.Argument_Count - 1 loop
          declare
             A : constant P.Argument_Node :=
-              Trees (Level).Arguments
-                (Trees (Level).Argument_Refs (E.First_Argument + K));
+              Tree.Arguments
+                (Tree.Argument_Refs (E.First_Argument + K));
             V : Value;
          begin
-            Eval_Expression (B, A.Value, Level, Trees, Ctx, Args, V);
+            Eval_Expression (B, Tree, A.Value, Depth, Ctx, Args, V);
             if A.Is_Named and then Ctx.Term_Count < Max_Call_Arguments then
                Ctx.Term_Count := Ctx.Term_Count + 1;
                Copy_Name
@@ -826,8 +819,7 @@ is
       end loop;
 
       Push (Ctx, Span);
-      Render_Pattern_Span
-        (B, Span, Level + 1, Trees, Ctx, Args, Scratch, Valid);
+      Render_Pattern_Span (B, Span, Depth + 1, Ctx, Args, Scratch, Valid);
       Pop (Ctx);
 
       Ctx.In_Term := False;
@@ -882,28 +874,27 @@ is
 
    procedure Eval_Call
      (B     : Bundle;
+      Tree  : P.Pattern_Tree;
       Id    : Natural;
-      Level : Natural;
-      Trees : in out Tree_Array;
+      Depth : Natural;
       Ctx   : in out Context;
       Args  : Argument_Array;
       Result : out Value)
    is
       Sources : constant String := B.Source (1 .. B.Source_Len);
-      E       : constant P.Expression_Node :=
-        Trees (Level).Expressions (Id);
+      E       : constant P.Expression_Node := Tree.Expressions (Id);
       Name    : constant String := Slice (Sources, E.Function_Name);
       Params  : Call;
    begin
       for K in 0 .. E.Function_Argument_Count - 1 loop
          declare
             A : constant P.Argument_Node :=
-              Trees (Level).Arguments
-                (Trees (Level).Argument_Refs
+              Tree.Arguments
+                (Tree.Argument_Refs
                    (E.First_Function_Argument + K));
             V : Value;
          begin
-            Eval_Expression (B, A.Value, Level, Trees, Ctx, Args, V);
+            Eval_Expression (B, Tree, A.Value, Depth, Ctx, Args, V);
             if Params.Count < Max_Call_Arguments then
                Params.Count := Params.Count + 1;
                Params.Items (Params.Count).Is_Named := A.Is_Named;
@@ -947,27 +938,26 @@ is
 
    procedure Eval_Select
      (B     : Bundle;
+      Tree  : P.Pattern_Tree;
       Id    : Natural;
-      Level : Natural;
-      Trees : in out Tree_Array;
+      Depth : Natural;
       Ctx   : in out Context;
       Args  : Argument_Array;
       Result : out Value)
    is
       Sources : constant String := B.Source (1 .. B.Source_Len);
-      E       : constant P.Expression_Node :=
-        Trees (Level).Expressions (Id);
+      E       : constant P.Expression_Node := Tree.Expressions (Id);
       Sel     : Value;
       Scratch : Sink;
    begin
-      Eval_Expression (B, E.Selector, Level, Trees, Ctx, Args, Sel);
+      Eval_Expression (B, Tree, E.Selector, Depth, Ctx, Args, Sel);
 
       if Sel.Kind /= None_Value then
          for K in 0 .. E.Variant_Count - 1 loop
             declare
                V        : constant P.Variant_Node :=
-                 Trees (Level).Variants
-                   (Trees (Level).Variant_Refs (E.First_Variant + K));
+                 Tree.Variants
+                   (Tree.Variant_Refs (E.First_Variant + K));
                Key      : constant String := Slice (Sources, V.Key);
                Key_Num  : Long_Float;
                Key_Prec : Natural;
@@ -994,8 +984,8 @@ is
                end if;
                if Matches then
                   Render_Elements
-                    (B, V.First_Element, V.Element_Count, Level,
-                     Trees, Ctx, Args, Scratch);
+                    (B, Tree, V.First_Element, V.Element_Count,
+                     Depth, Ctx, Args, Scratch);
                   Result := Make_Text
                     (String (Scratch.Buf (1 .. Scratch.Len)));
                   return;
@@ -1008,13 +998,13 @@ is
       for K in 0 .. E.Variant_Count - 1 loop
          declare
             V : constant P.Variant_Node :=
-              Trees (Level).Variants
-                (Trees (Level).Variant_Refs (E.First_Variant + K));
+              Tree.Variants
+                (Tree.Variant_Refs (E.First_Variant + K));
          begin
             if V.Is_Default then
                Render_Elements
-                 (B, V.First_Element, V.Element_Count, Level,
-                  Trees, Ctx, Args, Scratch);
+                 (B, Tree, V.First_Element, V.Element_Count,
+                  Depth, Ctx, Args, Scratch);
                Result := Make_Text
                  (String (Scratch.Buf (1 .. Scratch.Len)));
                return;
@@ -1028,16 +1018,15 @@ is
 
    procedure Eval_Expression
      (B     : Bundle;
+      Tree  : P.Pattern_Tree;
       Id    : Natural;
-      Level : Natural;
-      Trees : in out Tree_Array;
+      Depth : Natural;
       Ctx   : in out Context;
       Args  : Argument_Array;
       Result : out Value)
    is
       Sources : constant String := B.Source (1 .. B.Source_Len);
-      E       : constant P.Expression_Node :=
-        Trees (Level).Expressions (Id);
+      E       : constant P.Expression_Node := Tree.Expressions (Id);
    begin
       case E.Kind is
          when P.String_Literal =>
@@ -1063,15 +1052,15 @@ is
               (B, Slice (Sources, E.Message),
                (if E.Has_Attribute
                 then Slice (Sources, E.Message_Attribute) else ""),
-               E.Has_Attribute, Level, Trees, Ctx, Args, Result);
+               E.Has_Attribute, Depth, Ctx, Args, Result);
          when P.Term_Reference =>
-            Eval_Term (B, Id, Level, Trees, Ctx, Args, Result);
+            Eval_Term (B, Tree, Id, Depth, Ctx, Args, Result);
          when P.Function_Reference =>
-            Eval_Call (B, Id, Level, Trees, Ctx, Args, Result);
+            Eval_Call (B, Tree, Id, Depth, Ctx, Args, Result);
          when P.Nested_Placeable =>
-            Eval_Expression (B, E.Inner, Level, Trees, Ctx, Args, Result);
+            Eval_Expression (B, Tree, E.Inner, Depth, Ctx, Args, Result);
          when P.Select_Expression =>
-            Eval_Select (B, Id, Level, Trees, Ctx, Args, Result);
+            Eval_Select (B, Tree, Id, Depth, Ctx, Args, Result);
       end case;
    end Eval_Expression;
 
@@ -1181,7 +1170,6 @@ is
       Errors : in out Error_State)
    is
       Ctx     : Context;
-      Trees   : Tree_Array;
       Out_Buf : Sink;
       Valid   : Boolean;
    begin
@@ -1189,7 +1177,7 @@ is
       Length := 0;
       Ctx.Errors := Errors;
       Push (Ctx, Root);
-      Render_Pattern_Span (B, Span, 1, Trees, Ctx, Args, Out_Buf, Valid);
+      Render_Pattern_Span (B, Span, 1, Ctx, Args, Out_Buf, Valid);
       Pop (Ctx);
       Errors := Ctx.Errors;
 

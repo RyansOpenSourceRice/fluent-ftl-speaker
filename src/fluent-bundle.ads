@@ -28,11 +28,11 @@ is
    Max_Source            : constant := 65_536;
    Max_Entries           : constant := 128;
    Max_Arguments         : constant := 32;
-   Max_Argument_Text     : constant := 8_192;
-   Max_Output            : constant := 8_192;
+   Max_Argument_Text     : constant := 4_096;
+   Max_Output            : constant := 4_096;
    Max_Depth             : constant := 8;
    Max_Functions         : constant := 8;
-   Max_Call_Arguments    : constant := 8;
+   Max_Call_Arguments    : constant := 4;
 
    subtype Argument_Length is Natural range 0 .. Max_Argument_Text;
    type Argument_Text is array (1 .. Max_Argument_Text) of Character;
