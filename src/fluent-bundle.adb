@@ -210,7 +210,7 @@ is
      (B : Bundle; Index : Positive; Name : String;
       Span : out S.Text_Span; Found : out Boolean)
    is
-      E : S.Entry_Node renames B.Entries (Index);
+      E : constant S.Entry_Node := B.Entries (Index);
    begin
       Span := (First => 0, Last => 0);
       Found := False;
@@ -525,20 +525,21 @@ is
       Args  : Argument_Array;
       Out_Buf : in out Sink)
    is
-      Tree    : P.Pattern_Tree renames Trees (Level);
       Isolate : constant Boolean := B.Use_Isolating and then Count > 1;
    begin
       for K in 0 .. Count - 1 loop
          exit when Ctx.Aborted;
          declare
-            E : P.Element_Node renames
-              Tree.Elements (Tree.Element_Refs (First + K));
+            E : constant P.Element_Node :=
+              Trees (Level).Elements
+                (Trees (Level).Element_Refs (First + K));
          begin
             if E.Kind = P.Text_Element then
                if E.Text_Len > 0 then
                   Emit_Text
-                    (B, String (Tree.Pool (E.Text_Off + 1
-                                           .. E.Text_Off + E.Text_Len)),
+                    (B, String (Trees (Level).Pool
+                                  (E.Text_Off + 1
+                                   .. E.Text_Off + E.Text_Len)),
                      Out_Buf);
                end if;
             else
@@ -748,7 +749,8 @@ is
       Result : out Value)
    is
       Sources : constant String := B.Source (1 .. B.Source_Len);
-      E       : P.Expression_Node renames Trees (Level).Expressions (Id);
+      E       : constant P.Expression_Node :=
+        Trees (Level).Expressions (Id);
       Name    : constant String := Slice (Sources, E.Term);
       Attr    : constant String :=
         (if E.Has_Term_Attribute
@@ -805,7 +807,7 @@ is
       Ctx.Term_Count := 0;
       for K in 0 .. E.Argument_Count - 1 loop
          declare
-            A : P.Argument_Node renames
+            A : constant P.Argument_Node :=
               Trees (Level).Arguments
                 (Trees (Level).Argument_Refs (E.First_Argument + K));
             V : Value;
@@ -888,13 +890,14 @@ is
       Result : out Value)
    is
       Sources : constant String := B.Source (1 .. B.Source_Len);
-      E       : P.Expression_Node renames Trees (Level).Expressions (Id);
+      E       : constant P.Expression_Node :=
+        Trees (Level).Expressions (Id);
       Name    : constant String := Slice (Sources, E.Function_Name);
       Params  : Call;
    begin
       for K in 0 .. E.Function_Argument_Count - 1 loop
          declare
-            A : P.Argument_Node renames
+            A : constant P.Argument_Node :=
               Trees (Level).Arguments
                 (Trees (Level).Argument_Refs
                    (E.First_Function_Argument + K));
@@ -952,7 +955,8 @@ is
       Result : out Value)
    is
       Sources : constant String := B.Source (1 .. B.Source_Len);
-      E       : P.Expression_Node renames Trees (Level).Expressions (Id);
+      E       : constant P.Expression_Node :=
+        Trees (Level).Expressions (Id);
       Sel     : Value;
       Scratch : Sink;
    begin
@@ -961,7 +965,7 @@ is
       if Sel.Kind /= None_Value then
          for K in 0 .. E.Variant_Count - 1 loop
             declare
-               V        : P.Variant_Node renames
+               V        : constant P.Variant_Node :=
                  Trees (Level).Variants
                    (Trees (Level).Variant_Refs (E.First_Variant + K));
                Key      : constant String := Slice (Sources, V.Key);
@@ -1003,7 +1007,7 @@ is
       --  Default variant.
       for K in 0 .. E.Variant_Count - 1 loop
          declare
-            V : P.Variant_Node renames
+            V : constant P.Variant_Node :=
               Trees (Level).Variants
                 (Trees (Level).Variant_Refs (E.First_Variant + K));
          begin
@@ -1032,7 +1036,8 @@ is
       Result : out Value)
    is
       Sources : constant String := B.Source (1 .. B.Source_Len);
-      E       : P.Expression_Node renames Trees (Level).Expressions (Id);
+      E       : constant P.Expression_Node :=
+        Trees (Level).Expressions (Id);
    begin
       case E.Kind is
          when P.String_Literal =>
