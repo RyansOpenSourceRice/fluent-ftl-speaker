@@ -142,6 +142,12 @@ is
    --  Source / entry helpers
    ------------------------------------------------------------------
 
+   function Slice (Source : String; Span : S.Text_Span) return String
+     with Post => Slice'Result'First >= 1;
+   --  SPARK models the bounds of an unconstrained array in the base
+   --  type, so callers cannot see that a String starts at 1 or later.
+   --  The postcondition restores that fact for the parser's index.
+
    function Slice (Source : String; Span : S.Text_Span) return String is
    begin
       if not S.Is_Present (Span) then
@@ -262,11 +268,52 @@ is
    --  Numbers
    ------------------------------------------------------------------
 
+   --  10 ** Digits as a Long_Float. Every power of ten up to 10**18 is
+   --  exactly representable in Float64 (5**18 < 2**53), so this is the
+   --  same divisor the integer scaling loop produced, but it is a case
+   --  over literals instead of an accumulator whose bound has to be
+   --  related to its digit count at every step.
+   function Scale_For (Count : Natural) return Long_Float
+     with
+       Pre  => Count <= 18,
+       Post => Scale_For'Result >= 1.0
+         and then Scale_For'Result <= 1.0E18;
+
+   function Scale_For (Count : Natural) return Long_Float is
+   begin
+      case Count is
+         when 0      => return 1.0;
+         when 1      => return 1.0E1;
+         when 2      => return 1.0E2;
+         when 3      => return 1.0E3;
+         when 4      => return 1.0E4;
+         when 5      => return 1.0E5;
+         when 6      => return 1.0E6;
+         when 7      => return 1.0E7;
+         when 8      => return 1.0E8;
+         when 9      => return 1.0E9;
+         when 10     => return 1.0E10;
+         when 11     => return 1.0E11;
+         when 12     => return 1.0E12;
+         when 13     => return 1.0E13;
+         when 14     => return 1.0E14;
+         when 15     => return 1.0E15;
+         when 16     => return 1.0E16;
+         when 17     => return 1.0E17;
+         when others => return 1.0E18;
+      end case;
+   end Scale_For;
+
+   procedure Parse_Decimal
+     (Text : String; Value : out Long_Float;
+      Precision : out Natural; Ok : out Boolean)
+     with Pre => Text'First >= 1;
+
    procedure Parse_Decimal
      (Text : String; Value : out Long_Float;
       Precision : out Natural; Ok : out Boolean)
    is
-      Pos         : Positive := Text'First;
+      Pos         : Natural := Text'First;
       Negative    : Boolean := False;
       Mantissa    : Long_Long_Integer := 0;
       Digit_Count : Natural := 0;
@@ -281,9 +328,17 @@ is
       end if;
       if Text (Pos) = '-' then
          Negative := True;
+         if Pos = Text'Last then
+            return;
+         end if;
          Pos := Pos + 1;
       end if;
       while Pos <= Text'Last loop
+         pragma Loop_Invariant (Pos in Text'First .. Text'Last);
+         pragma Loop_Invariant (Digit_Count <= 18);
+         pragma Loop_Invariant (Frac <= Digit_Count);
+         pragma Loop_Invariant (Mantissa >= 0);
+         pragma Loop_Variant (Decreases => Text'Last - Pos);
          if Text (Pos) = '.' then
             if Saw_Point then
                return;
@@ -291,6 +346,13 @@ is
             Saw_Point := True;
          elsif Text (Pos) in '0' .. '9' then
             if Digit_Count = 18 then
+               return;
+            end if;
+            --  Unreachable while the digit cap holds (18 digits stay
+            --  below 10**18). It keeps the multiply's overflow check
+            --  local: without it the prover would have to bound the
+            --  accumulator by its digit count at every iteration.
+            if Mantissa > (Long_Long_Integer'Last - 9) / 10 then
                return;
             end if;
             Mantissa := Mantissa * 10
@@ -303,18 +365,19 @@ is
          else
             return;
          end if;
+         exit when Pos = Text'Last;
          Pos := Pos + 1;
       end loop;
       if Digit_Count = 0 then
          return;
       end if;
       declare
-         Scale : Long_Long_Integer := 1;
+         Magnitude : constant Long_Float := Long_Float (Mantissa);
+         Scale     : constant Long_Float := Scale_For (Frac);
       begin
-         for K in 1 .. Frac loop
-            Scale := Scale * 10;
-         end loop;
-         Value := Long_Float (Mantissa) / Long_Float (Scale);
+         pragma Assert (abs Magnitude <= 1.0E19);
+         pragma Assert (Scale >= 1.0);
+         Value := Magnitude / Scale;
       end;
       if Negative then
          Value := -Value;
