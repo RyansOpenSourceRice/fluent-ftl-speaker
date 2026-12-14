@@ -15,13 +15,21 @@ Regenerate the upstream inventory with:
 ```sh
 git clone https://github.com/projectfluent/fluent.js fluent.js
 git -C fluent.js checkout 88582193c29a689241a4f7b2ca7086c802840264
-grep -o 'test("[^"]*"' fluent.js/fluent-bundle/test/*_test.js
+grep -hoE "test\(['\"][^'\"]*['\"]" \
+  fluent.js/fluent-bundle/test/*_test.js \
+  | sed -E "s/^test\(['\"]//; s/['\"]$//"
 ```
 
-Legend: `green` ported and passing; `M2b` NUMBER option surface;
-`M2c` DATETIME/Temporal; `M3b` locale negotiation and locale-bound
-caches; `M3c` resource loading (`addResource` semantics); `equiv`
-Ada-equivalent assertion; `rejected` documented divergence.
+Both quote styles matter: the original inventory command only matched
+double-quoted names and missed `functions_builtin_test.js`'s
+`test('FluentNumber argument, style="currency", currency="USD"', ...)`,
+so that suite has **15** cases, not 14.
+
+Legend: `green` ported and passing; `M2b` NUMBER option surface
+(closed in 0.3.0 — no open rows remain); `M2c` DATETIME/Temporal;
+`M3b` locale negotiation and locale-bound caches; `M3c` resource
+loading (`addResource` semantics); `equiv` Ada-equivalent assertion;
+`rejected` documented divergence.
 
 ## Summary
 
@@ -33,7 +41,7 @@ Ada-equivalent assertion; `rejected` documented divergence.
 | `constructor_test.js` | 2 | . | . | . | 2 | . | . | . |
 | `context_test.js` | 10 | . | . | . | . | 10 | . | . |
 | `errors_test.js` | 2 | 1 | . | . | . | . | 1 | . |
-| `functions_builtin_test.js` | 14 | . | 14 | . | . | . | . | . |
+| `functions_builtin_test.js` | 15 | 4 | . | 7 | . | . | 4 | . |
 | `functions_runtime_test.js` | 6 | 3 | . | 3 | . | . | . | . |
 | `functions_test.js` | 6 | 6 | . | . | . | . | . | . |
 | `isolating_test.js` | 6 | 5 | . | 1 | . | . | . | . |
@@ -50,7 +58,7 @@ Ada-equivalent assertion; `rejected` documented divergence.
 | `transform_test.js` | 4 | 4 | . | . | . | . | . | . |
 | `values_format_test.js` | 6 | 6 | . | . | . | . | . | . |
 | `values_ref_test.js` | 10 | 10 | . | . | . | . | . | . |
-| **total** | **244** | 170 | 14 | 34 | 2 | 10 | 13 | 1 |
+| **total** | **245** | 174 | 0 | 41 | 2 | 10 | 17 | 1 |
 
 Two additional upstream cases are `test.skip` (function arity and
 attribute arguments) and are not counted; both are recorded below
@@ -140,22 +148,28 @@ as `skip`.
 
 ## functions_builtin_test.js
 
+The NUMBER suite is M2b; the DATETIME suite that follows it in the same
+file is M2c. Dates are epoch-millisecond numbers in the Ada API, so the
+Date/FluentDateTime cases assert the same formatted number through a
+number argument.
+
 | # | Case | Status | Note |
 | ---: | --- | --- | --- |
-| 1 | missing argument | `M2b` |  |
-| 2 | number argument | `M2b` |  |
-| 3 | FluentNumber argument, minimumFractionDigits=3 | `M2b` |  |
-| 4 | FluentDateTime argument | `M2b` |  |
-| 5 | string argument | `M2b` |  |
-| 6 | date argument | `M2b` |  |
-| 7 | invalid argument | `M2b` |  |
-| 8 | missing argument | `M2b` |  |
-| 9 | Date argument | `M2b` |  |
-| 10 | FluentDateTime argument | `M2b` |  |
-| 11 | FluentNumber argument, minimumFractionDigits=3 | `M2b` |  |
-| 12 | number argument | `M2b` |  |
-| 13 | string argument | `M2b` |  |
-| 14 | invalid argument | `M2b` |  |
+| 1 | NUMBER: missing argument | `green` | the variable's ReferenceError is the only error; the none image is `NUMBER($arg)` |
+| 2 | NUMBER: number argument | `green` | grouping, `minimumFractionDigits`, and the raw fallback for an invalid option value |
+| 3 | NUMBER: FluentNumber argument, minimumFractionDigits=3 | `green` | caller precision; a call option replaces only the option it names |
+| 4 | NUMBER: FluentNumber argument, style="currency", currency="USD" | `equiv` | caller-side currency style is host text; `currency` is not in the reference's NUMBER-allowed list, so the builtin ignores it too |
+| 5 | NUMBER: FluentDateTime argument | `equiv` | a Date/FluentDateTime is an epoch-millisecond number in the Ada API |
+| 6 | NUMBER: string argument | `green` | TypeError → `{NUMBER()}`, one `Unsupported_Type` |
+| 7 | NUMBER: date argument | `equiv` | epoch-millisecond number |
+| 8 | NUMBER: invalid argument | `equiv` | Ada's `Value` has no unsupported variable kind; the reference's object path is the missing-variable path here |
+| 9 | DATETIME: missing argument | `M2c` |  |
+| 10 | DATETIME: Date argument | `M2c` |  |
+| 11 | DATETIME: FluentDateTime argument | `M2c` |  |
+| 12 | DATETIME: FluentNumber argument, minimumFractionDigits=3 | `M2c` |  |
+| 13 | DATETIME: number argument | `M2c` |  |
+| 14 | DATETIME: string argument | `M2c` |  |
+| 15 | DATETIME: invalid argument | `M2c` |  |
 
 ## functions_runtime_test.js
 

@@ -52,7 +52,16 @@ is
    --  safe, and one shared text buffer is a smaller worst case than the
    --  two the variant needed. Text_Value renders Text (1 .. Len);
    --  None_Value renders Text (1 .. Len) inside braces as the fallback;
-   --  Number_Value renders Number to Min_Fraction literal digits.
+   --  Number_Value renders Number with the option fields below.
+   --
+   --  Number formatting options mirror the reference's `FluentNumber`
+   --  option bag as far as the decimal formatter models it. A literal
+   --  carries its own precision in Min_Fraction; `Max_Fraction_Set`
+   --  distinguishes an explicit maximum from the Intl default
+   --  (`max(minimum, 3)`). `Options_Ok` is cleared when a NUMBER()
+   --  option is unusable; the value then renders through the raw
+   --  decimal fallback, exactly where the reference reports its
+   --  RangeError and falls back to `String(value)`.
    type Value is record
       Kind : Value_Kind := Text_Value;
       Text : Argument_Text := [others => ' '];
@@ -61,7 +70,12 @@ is
       --  Literal precision, e.g. 1.50 keeps two fraction digits. A
       --  literal has at most 18 digits, so at most 18 of them can be
       --  fractional.
-      Min_Fraction : Natural range 0 .. 18 := 0;
+      Min_Fraction : Natural range 0 .. Fluent.Locale.Max_Fraction_Digits := 0;
+      Max_Fraction : Natural range 0 .. Fluent.Locale.Max_Fraction_Digits := 3;
+      Max_Fraction_Set : Boolean := False;
+      Use_Grouping : Boolean := True;
+      Min_Integer : Natural range 0 .. Fluent.Locale.Max_Integer_Digits := 1;
+      Options_Ok : Boolean := True;
    end record;
 
    function Make_Text (S : String) return Value
@@ -69,7 +83,15 @@ is
 
    function Make_Number
      (N : Long_Float; Min_Fraction : Natural := 0) return Value
-     with Pre => Min_Fraction <= 18;
+     with Pre => Min_Fraction <= Fluent.Locale.Max_Fraction_Digits;
+
+   --  Explicit caller-side options (the reference's `new FluentNumber(n,
+   --  opts)` shape): the maximum fraction digits count as set.
+   function Make_Number
+     (N : Long_Float; Options : Fluent.Locale.Number_Options) return Value
+     with Pre => Options.Minimum_Fraction_Digits
+       <= Options.Maximum_Fraction_Digits
+       and then Options.Minimum_Integer_Digits >= 1;
 
    function Make_None (Fallback : String) return Value
      with Pre => Fallback'Length <= Max_Argument_Text;

@@ -960,7 +960,7 @@ package body Test_Resolver is
    end Check_Bomb;
 
    ------------------------------------------------------------------
-   --  Number formatting (default shape; the NUMBER surface is M2b)
+   --  Number formatting (default shape, rounding, the option surface)
    ------------------------------------------------------------------
 
    procedure Check_Numbers
@@ -986,10 +986,163 @@ package body Test_Resolver is
       Expect (B, "f", "1.50", 0, "literal precision keeps trailing zero");
       Expect (B, "g", "1.234", 0, "literal precision above the default");
       Expect (B, "h", "1,234", 0, "grouped integer");
-      --  M2a formats up to three fraction digits; a fourth is refused
-      --  rather than silently rounded (M2b widens the formatter).
-      Expect (B, "i", "", 1, "four fraction digits are refused");
+      --  M2b: the old three-digit cap is gone, so a four-digit literal
+      --  keeps its precision instead of being refused.
+      Expect (B, "i", "1.2345", 0, "four fraction digits are formatted");
+
+      --  Rounding is half away from zero, as Intl's default.
+      Load ("a = { NUMBER($arg, maximumFractionDigits: 2) }" & ASCII.LF
+            & "b = { NUMBER($arg, maximumFractionDigits: 2) }" & ASCII.LF
+            & "c = { NUMBER($arg, maximumFractionDigits: 0) }" & ASCII.LF, B);
+      Expect (B, "a", (1 => Number_Arg ("arg", 1.239)), "1.24", 0,
+              "maximumFractionDigits rounds up");
+      Expect (B, "b", (1 => Number_Arg ("arg", 1.236)), "1.24", 0,
+              "maximumFractionDigits rounds down");
+      Expect (B, "c", (1 => Number_Arg ("arg", 2.6)), "3", 0,
+              "rounding to zero fraction digits carries");
+
+      --  The decimal range the formatter promises, including the full
+      --  eighteen-digit surface a caller can set (a literal is capped
+      --  at 18 significant digits by the parser, a caller value is not).
+      Load ("a = { 0 }" & ASCII.LF
+            & "b = { -0.5 }" & ASCII.LF
+            & "c = { 9.999 }" & ASCII.LF
+            & "d = { NUMBER($arg) }" & ASCII.LF, B);
+      Expect (B, "a", "0", 0, "zero");
+      Expect (B, "b", "-0.5", 0, "negative fraction");
+      Expect (B, "c", "9.999", 0, "three fraction digits");
+      Expect (B, "d", (1 => Number_Arg ("arg", 1.0E-18, 18)),
+              "0.000000000000000001", 0, "eighteen fraction digits");
+      Expect (B, "d", (1 => Number_Arg ("arg", 1.5, 18)),
+              "1.500000000000000000", 0, "eighteen padded digits");
+      Expect (B, "d",
+              (1 => Number_Arg ("arg", 123456789.5, 9)),
+              "123,456,789.500000000", 0, "nine fraction digits");
    end Check_Numbers;
+
+   ------------------------------------------------------------------
+   --  functions_builtin_test.js — NUMBER
+   ------------------------------------------------------------------
+
+   procedure Check_Builtin_Number
+     (T : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (T);
+      B : Bundle;
+   begin
+      Load
+        ("num-bare = { NUMBER($arg) }" & ASCII.LF
+         & "num-fraction-valid = { NUMBER($arg, minimumFractionDigits: 1) }"
+         & ASCII.LF
+         & "num-fraction-bad = "
+         & "{ NUMBER($arg, minimumFractionDigits: ""oops"") }" & ASCII.LF
+         & "num-style = { NUMBER($arg, style: ""percent"") }" & ASCII.LF
+         & "num-currency = { NUMBER($arg, currency: ""EUR"") }" & ASCII.LF
+         & "num-unknown = { NUMBER($arg, unknown: ""unknown"") }" & ASCII.LF
+         & "num-grouping-off = { NUMBER($arg, useGrouping: ""false"") }"
+         & ASCII.LF
+         & "num-max-fraction = "
+         & "{ NUMBER($arg, maximumFractionDigits: 2) }" & ASCII.LF
+         & "num-min-integer = "
+         & "{ NUMBER($arg, minimumIntegerDigits: 4) }" & ASCII.LF
+         & "num-min-gt-max = { NUMBER($arg, "
+         & "minimumFractionDigits: 4, maximumFractionDigits: 2) }"
+         & ASCII.LF
+         & "num-literal-4 = { 1.2345 }" & ASCII.LF
+         & "num-literal-trail = { 1.0300 }" & ASCII.LF, B);
+
+      --  Missing argument: the variable error is the only one, and
+      --  NUMBER propagates the none image.
+      Expect (B, "num-bare", "{NUMBER($arg)}", 1, "NUMBER missing arg");
+      Expect_First_Error (B, "num-bare", No_Args, Unknown_Variable,
+                          "NUMBER missing arg kind");
+      Expect (B, "num-fraction-valid", "{NUMBER($arg)}", 1,
+              "NUMBER missing arg with option");
+      Expect (B, "num-fraction-bad", "{NUMBER($arg)}", 1,
+              "NUMBER missing arg with bad option");
+
+      --  Integer argument: types and the allowed option list.
+      Expect (B, "num-bare", (1 => Number_Arg ("arg", 1234.0)),
+              "1,234", 0, "NUMBER bare");
+      Expect (B, "num-fraction-valid", (1 => Number_Arg ("arg", 1234.0)),
+              "1,234.0", 0, "NUMBER minimumFractionDigits");
+      Expect (B, "num-fraction-bad", (1 => Number_Arg ("arg", 1234.0)),
+              "1234", 1, "NUMBER invalid option falls back raw");
+      Expect_First_Error
+        (B, "num-fraction-bad", (1 => Number_Arg ("arg", 1234.0)),
+         Invalid_Option, "NUMBER invalid option kind");
+      Expect (B, "num-style", (1 => Number_Arg ("arg", 1234.0)),
+              "1,234", 0, "NUMBER ignores style");
+      Expect (B, "num-currency", (1 => Number_Arg ("arg", 1234.0)),
+              "1,234", 0, "NUMBER ignores currency");
+      Expect (B, "num-unknown", (1 => Number_Arg ("arg", 1234.0)),
+              "1,234", 0, "NUMBER ignores an unknown option");
+      Expect (B, "num-grouping-off", (1 => Number_Arg ("arg", 1234.0)),
+              "1234", 0, "NUMBER useGrouping false");
+      Expect (B, "num-max-fraction", (1 => Number_Arg ("arg", 1234.0)),
+              "1,234", 0, "NUMBER maximumFractionDigits on an integer");
+      Expect (B, "num-min-integer", (1 => Number_Arg ("arg", 42.0)),
+              "0,042", 0, "NUMBER minimumIntegerDigits");
+      Expect (B, "num-min-gt-max", (1 => Number_Arg ("arg", 1234.0)),
+              "1234", 1, "NUMBER minimum above maximum");
+      Expect_First_Error
+        (B, "num-min-gt-max", (1 => Number_Arg ("arg", 1234.0)),
+         Invalid_Option, "NUMBER minimum above maximum kind");
+
+      --  A FluentNumber argument carries its own minimum precision; a
+      --  call option replaces only the option it names.
+      Expect (B, "num-bare", (1 => Number_Arg ("arg", 1234.0, 3)),
+              "1,234.000", 0, "FluentNumber argument precision");
+      Expect (B, "num-fraction-valid",
+              (1 => Number_Arg ("arg", 1234.0, 3)),
+              "1,234.0", 0, "call minimum overrides argument minimum");
+      Expect (B, "num-style", (1 => Number_Arg ("arg", 1234.0, 3)),
+              "1,234.000", 0, "FluentNumber argument ignores style");
+
+      --  A JS Date / FluentDateTime is a millisecond number in the Ada
+      --  API; NUMBER formats it as a number (the reference coerces it
+      --  to the same value).
+      Expect (B, "num-bare",
+              (1 => Number_Arg ("arg", 1_475_107_200_000.0)),
+              "1,475,107,200,000", 0, "datetime as epoch milliseconds");
+      Expect (B, "num-fraction-valid",
+              (1 => Number_Arg ("arg", 1_475_107_200_000.0)),
+              "1,475,107,200,000.0", 0,
+              "datetime with minimumFractionDigits");
+      Expect (B, "num-fraction-bad",
+              (1 => Number_Arg ("arg", 1_475_107_200_000.0)),
+              "1475107200000", 1,
+              "datetime with an invalid option falls back raw");
+
+      --  A string argument is the reference's TypeError.
+      Expect (B, "num-bare", (1 => Text_Arg ("arg", "Foo")),
+              "{NUMBER()}", 1, "NUMBER string argument");
+      Expect_First_Error
+        (B, "num-bare", (1 => Text_Arg ("arg", "Foo")),
+         Unsupported_Type, "NUMBER string argument kind");
+
+      --  Literal precision beyond the old three-digit cap.
+      Expect (B, "num-literal-4", "1.2345", 0,
+              "literal with four fraction digits");
+      Expect (B, "num-literal-trail", "1.0300", 0,
+              "literal keeps trailing fraction digits");
+
+      --  A caller can hand a number explicit options (the reference's
+      --  `new FluentNumber(n, opts)` shape).
+      Load ("a = { $arg }" & ASCII.LF, B);
+      declare
+         Opts : constant Fluent.Locale.Number_Options :=
+           (Use_Grouping            => False,
+            Minimum_Integer_Digits  => 1,
+            Minimum_Fraction_Digits => 2,
+            Maximum_Fraction_Digits => 4);
+         A : Argument := Number_Arg ("arg", 0.0);
+      begin
+         A.Item := Make_Number (1234.5, Opts);
+         Expect (B, "a", (1 => A), "1234.50", 0,
+                 "caller number options");
+      end;
+   end Check_Builtin_Number;
 
    ------------------------------------------------------------------
    --  AUnit plumbing
@@ -1019,6 +1172,7 @@ package body Test_Resolver is
       Register_Routine (T, Check_Object_Properties'Access, "object_properties");
       Register_Routine (T, Check_Bomb'Access, "bomb");
       Register_Routine (T, Check_Numbers'Access, "numbers");
+      Register_Routine (T, Check_Builtin_Number'Access, "builtin_number");
    end Register_Tests;
 
    overriding function Name (T : Case_Type) return AUnit.Message_String is

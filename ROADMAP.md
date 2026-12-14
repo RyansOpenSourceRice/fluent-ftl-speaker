@@ -18,17 +18,21 @@
 
 ## Planned
 
-- **M2a (done)** — resolver core: literals, variables, message/term
-  references, attributes, term parameter scopes, selects and plural
-  categories, isolation, runtime functions, transforms, bounded
-  expansion and cycle detection. Parity is tracked case-by-case in
-  `tests/parity/MATRIX.md`: 170 of 244 upstream cases green; 34 need
-  DATETIME, 14 need the `NUMBER` option surface, 12 are locale-bound,
-  13 are Ada-equivalent host assertions, 1 is a documented parser
-  divergence.
-- **M2b** — `NUMBER` option surface (`useGrouping`,
-  min/max fraction and significant digits, unit/currency displays) and
-  the `functions_builtin` cases.
+- **M2a (done, 0.2.0)** — resolver core: literals, variables,
+  message/term references, attributes, term parameter scopes, selects
+  and plural categories, isolation, runtime functions, transforms,
+  bounded expansion and cycle detection.
+- **M2b (done, 0.3.0)** — `NUMBER` option surface: the reference's
+  allowed list (`minimumFractionDigits`, `maximumFractionDigits`,
+  `minimumIntegerDigits`, `useGrouping`), the raw fallback for an
+  invalid option, and the decimal formatter's 18-digit surface. The
+  matrix now inventories 245 upstream cases (the old count missed one
+  single-quoted test name): 174 green, 41 DATETIME, 2 locale-bound, 10
+  resource-loading, 17 Ada-equivalent host assertions, 1 documented
+  parser divergence. The caller-side currency/unit styles and the
+  significant-digit options are host-text concerns and stay out of the
+  decimal formatter; their one upstream assertion is recorded as
+  Ada-equivalent.
 - **M2c** — `DATETIME` with Temporal-shaped values and vendored IANA
   zone rules; `temporal_test` and the date cases of the argument,
   isolation, and runtime-function suites.
