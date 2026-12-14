@@ -106,10 +106,16 @@ is
    end record;
 
    --  A handler formats one function call. The contract is the user's
-   --  half of the bargain: a handler never raises and never writes
-   --  outside its result.
-   type Function_Handler is access function
-     (Args : Call) return Value;
+   --  half of the bargain: a handler never raises and writes only the
+   --  result value it is handed.
+   --
+   --  It is a procedure rather than a function because SPARK cannot
+   --  discharge the feasibility check of a function type whose result
+   --  is a record containing an array component (it fails even for a
+   --  64-character buffer); an `out` parameter carries no such
+   --  obligation. See the M2a proof posture in DESIGN.md.
+   type Function_Handler is access procedure
+     (Args : Call; Result : out Value);
 
    type Handler_Array is array (1 .. Max_Functions) of Function_Handler;
    type Name_Array is array (1 .. Max_Functions) of Syntax.Identifier_Text;

@@ -31,6 +31,12 @@
   `Min_Fraction`) rather than a variant; a none value carries its
   fallback image in `Text`. Code that read `V.Fallback` /
   `V.Fallback_Len` reads `V.Text` / `V.Len`.
+- `Fluent.Bundle.Function_Handler` is a procedure
+  `(Args : Call; Result : out Value)` instead of a function returning
+  `Value`. SPARK cannot prove the feasibility of a function type whose
+  result is a record with an array component, and the procedure form
+  has no such obligation; handlers registered with `Add_Function` now
+  write their result.
 - Values fail closed at the documented bounds instead of raising: a
   source span outside the parsed source, an identifier longer than
   `Max_Identifier_Length`, a diagnostic image longer than

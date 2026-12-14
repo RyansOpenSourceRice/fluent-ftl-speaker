@@ -378,18 +378,19 @@ package body Test_Resolver is
       return Result;
    end Number_Arg;
 
-   function Identity (Args : Call) return Value is
+   procedure Identity (Args : Call; Result : out Value) is
    begin
       for K in 1 .. Args.Count loop
          if not Args.Items (K).Is_Named then
-            return Args.Items (K).Item;
+            Result := Args.Items (K).Item;
+            return;
          end if;
       end loop;
-      return Make_None ("IDENTITY()");
+      Result := Make_None ("IDENTITY()");
    end Identity;
 
-   function Concat (Args : Call) return Value is
-      Buf : String (1 .. Max_Argument_Text);
+   procedure Concat (Args : Call; Result : out Value) is
+      Buf : String (1 .. Max_Argument_Text) := [others => ' '];
       Len : Natural := 0;
    begin
       for K in 1 .. Args.Count loop
@@ -410,10 +411,10 @@ package body Test_Resolver is
             end;
          end if;
       end loop;
-      return Make_Text (Buf (1 .. Len));
+      Result := Make_Text (Buf (1 .. Len));
    end Concat;
 
-   function Sum (Args : Call) return Value is
+   procedure Sum (Args : Call; Result : out Value) is
       Total : Long_Float := 0.0;
    begin
       for K in 1 .. Args.Count loop
@@ -423,13 +424,13 @@ package body Test_Resolver is
             Total := Total + Args.Items (K).Item.Number;
          end if;
       end loop;
-      return Make_Number (Total);
+      Result := Make_Number (Total);
    end Sum;
 
-   function Platform (Args : Call) return Value is
+   procedure Platform (Args : Call; Result : out Value) is
       pragma Unreferenced (Args);
    begin
-      return Make_Text ("windows");
+      Result := Make_Text ("windows");
    end Platform;
 
    procedure Upper_A (Text : String; Into : out String; Length : out Natural)

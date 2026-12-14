@@ -59,6 +59,33 @@
   invokes. `--no-inlining` was measured and rejected (48 unproved
   checks versus 6 at the time), consistent with the blow-up order in
   the proof-safety rules.
+- M2a proof posture (resolver): the representation states the facts
+  the prover would otherwise re-derive at every call site.
+  `Value` is a flat record instead of a variant: SPARK cannot prove
+  that assigning a value of another variant to an `out` parameter is
+  safe, so every producer (`Eval_Message`, `Eval_Term`, `Eval_Call`,
+  `Eval_Select`, `Eval_Expression`, `Eval_Variable`) produced
+  discriminant-check goals it could never discharge; the flat form also
+  has a smaller worst case (one bounded text buffer instead of two).
+  `Eval_Term`/`Eval_Call`/`Eval_Select` state the expression kind and
+  index they were called for, `Find`, `Find_Function`, `Find_Attribute`,
+  `Parse_Decimal`, `Unescape` and `Slice` state the postconditions
+  their callers index and size with, and the helpers that touch source
+  spans or tree ref pools (`Slice`, `Unescape`, `Copy_Name`,
+  `Render_Pattern_Span`, `Render_Elements`, the argument and variant
+  loops) test the range they need and fail closed (`Parse_Error`, an
+  empty slice, a zero-length name) on a state the parser cannot
+  produce. Counters with a cap (`Context.Placeables`, `Path_Len`) are
+  typed to it and tested before the increment; `Push`/`Pop` are total.
+  Two real fail-closed gaps closed with this: a diagnostic image longer
+  than `Max_Argument_Text` and a `\U` escape above `16#10FFFF#` used to
+  raise (the image truncates, the code point becomes U+FFFD).
+  Measurement note: an unprovable check costs its full timeout and is
+  then retried, so ~70 unprovable checks made the unit look like a
+  multi-hour job (and one CI run reached the 1.5 h mark before being
+  cancelled) while the provers were fine. After the fixes above the
+  whole unit proves at the calibrated budget; the recorded run is the
+  calibration for 0.2.0.
 - M1b dedent is a pre-scan, not a transform: each `Parse_Elements`
   pass first scans its span for the value's common indent (minimum
   leading-space count over the value's own non-blank lines — first

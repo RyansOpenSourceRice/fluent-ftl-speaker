@@ -1210,7 +1210,7 @@ is
             Result := Make_None (None_Image (Name, "()"));
             return;
          end if;
-         Result := B.Functions.Handlers (Index).all (Params);
+         B.Functions.Handlers (Index).all (Params, Result);
       end;
    end Eval_Call;
 

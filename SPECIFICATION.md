@@ -83,7 +83,11 @@ Upstream conformance: `https://github.com/projectfluent/fluent`
   Post `Length <= Into'Length`). `Has_Message` /
   `Has_Attribute`; `Add_Function` (bounded registry, later
   registration with the same name replaces, `Ok` False for a null
-  handler or a name over 128 characters); `Set_Isolating`;
+  handler or a name over 128 characters). A handler is a procedure
+  `(Args : Call; Result : out Value)`: it writes the value it is
+  handed, which keeps the resolver's result free of a function-type
+  feasibility obligation SPARK cannot discharge for a record result
+  with an array component. `Set_Isolating`;
   `Set_Transform`. `Fluent.Resource` remains the exact-match fallback
   chain over bundles.
 - `Fluent.Resource` — `Max_Bundles = 8`; `Fallback_Chain`;
