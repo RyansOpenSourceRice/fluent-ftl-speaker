@@ -54,7 +54,9 @@ is
          when Number_Value =>
             Number       : Long_Float := 0.0;
             --  Literal precision, e.g. 1.50 keeps two fraction digits.
-            Min_Fraction : Natural range 0 .. 15 := 0;
+            --  A literal has at most 18 digits, so at most 18 of them
+            --  can be fractional.
+            Min_Fraction : Natural range 0 .. 18 := 0;
          when None_Value =>
             Fallback : Argument_Text := [others => ' '];
             Fallback_Len : Argument_Length := 0;
@@ -65,7 +67,8 @@ is
      with Pre => S'Length <= Max_Argument_Text;
 
    function Make_Number
-     (N : Long_Float; Min_Fraction : Natural := 0) return Value;
+     (N : Long_Float; Min_Fraction : Natural := 0) return Value
+     with Pre => Min_Fraction <= 18;
 
    function Make_None (Fallback : String) return Value
      with Pre => Fallback'Length <= Max_Argument_Text;

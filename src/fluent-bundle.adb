@@ -78,6 +78,12 @@ is
       Overflow : Boolean := False;
    end record;
 
+   procedure Put (Out_Buf : in out Sink; Text : String)
+     with Pre => Text'Length <= Max_Output;
+   --  The length bound keeps Len + Text'Length inside the machine
+   --  integer; every caller passes either a literal or a slice of a
+   --  buffer already capped at Max_Output.
+
    procedure Put (Out_Buf : in out Sink; Text : String) is
    begin
       if Out_Buf.Overflow or else Text'Length = 0 then
@@ -101,7 +107,9 @@ is
       Errors     : Error_State;
       Path       : Path_Array := [others => (First => 0, Last => 0)];
       Path_Len   : Natural range 0 .. Max_Depth + 2 := 0;
-      Placeables : Natural := 0;
+      --  Typed to its cap (+1 for the increment that trips it), so the
+      --  counter's own arithmetic is check-free.
+      Placeables : Natural range 0 .. Max_Placeables + 1 := 0;
       Aborted    : Boolean := False;
       In_Term    : Boolean := False;
       Term_Args  : Call_Array := [others => <>];
@@ -150,7 +158,14 @@ is
 
    function Slice (Source : String; Span : S.Text_Span) return String is
    begin
-      if not S.Is_Present (Span) then
+      --  A span produced by the parser always lies inside the source it
+      --  was parsed from; the bounds test makes the slice' index checks
+      --  local instead of needing that fact at every call site. A span
+      --  outside the source yields no text rather than an exception.
+      if not S.Is_Present (Span)
+        or else Span.First < Source'First
+        or else Span.Last > Source'Last
+      then
          return "";
       end if;
       return Source (Span.First .. Span.Last);
@@ -189,6 +204,13 @@ is
          Name (K) := Source (Span.First + (K - 1));
       end loop;
    end Copy_Name;
+
+   procedure Find
+     (B : Bundle; Id : String; Is_Term : Boolean;
+      Index : out Natural; Found : out Boolean)
+     with Post => (if Found then Index in 1 .. B.Count);
+   --  A found entry index is a real entry index, so callers can feed it
+   --  straight back into Find_Attribute or into an entry lookup.
 
    procedure Find
      (B : Bundle; Id : String; Is_Term : Boolean;
@@ -562,6 +584,10 @@ is
 
    procedure Emit_Text
      (B : Bundle; Text : String; Out_Buf : in out Sink)
+     with Pre => Text'Length <= Max_Output;
+
+   procedure Emit_Text
+     (B : Bundle; Text : String; Out_Buf : in out Sink)
    is
       Buf : String (1 .. Max_Output);
       Len : Natural := 0;
@@ -621,12 +647,15 @@ is
                      Out_Buf);
                end if;
             else
-               Ctx.Placeables := Ctx.Placeables + 1;
-               if Ctx.Placeables > Max_Placeables then
+               --  Trip the bound before incrementing: the counter is
+               --  typed to its cap, so the increment itself is
+               --  check-free and the 101st placeable aborts as before.
+               if Ctx.Placeables >= Max_Placeables then
                   Ctx.Aborted := True;
                   Fluent.Errors.Report (Ctx.Errors, Too_Large);
                   return;
                end if;
+               Ctx.Placeables := Ctx.Placeables + 1;
                if Isolate then
                   Put (Out_Buf, FSI);
                end if;
@@ -706,7 +735,11 @@ is
       Tree    : P.Pattern_Tree;
    begin
       Valid := False;
-      if not S.Is_Present (Span) then
+      if not S.Is_Present (Span)
+        or else Span.First < Sources'First
+        or else Span.Last > Sources'Last
+      then
+         Fluent.Errors.Report (Ctx.Errors, Parse_Error);
          return;
       end if;
       P.Parse_Pattern (Sources, Span, Tree, Valid);
