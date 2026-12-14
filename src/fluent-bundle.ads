@@ -44,23 +44,24 @@ is
    type Value_Kind is (Text_Value, Number_Value, None_Value);
 
    --  None_Value is the reference resolver's "no correct value": it
-   --  renders as `{Fallback}` (e.g. `{$name}`, `{msg}`, `{???}`) after
+   --  renders as `{Text}` (e.g. `{$name}`, `{msg}`, `{???}`) after
    --  recording an error at the point the value was lost.
-   type Value (Kind : Value_Kind := Text_Value) is record
-      case Kind is
-         when Text_Value =>
-            Text : Argument_Text := [others => ' '];
-            Len  : Argument_Length := 0;
-         when Number_Value =>
-            Number       : Long_Float := 0.0;
-            --  Literal precision, e.g. 1.50 keeps two fraction digits.
-            --  A literal has at most 18 digits, so at most 18 of them
-            --  can be fractional.
-            Min_Fraction : Natural range 0 .. 18 := 0;
-         when None_Value =>
-            Fallback : Argument_Text := [others => ' '];
-            Fallback_Len : Argument_Length := 0;
-      end case;
+   --
+   --  The record is flat rather than a variant: SPARK cannot prove that
+   --  assigning a value of a different variant to an `out` parameter is
+   --  safe, and one shared text buffer is a smaller worst case than the
+   --  two the variant needed. Text_Value renders Text (1 .. Len);
+   --  None_Value renders Text (1 .. Len) inside braces as the fallback;
+   --  Number_Value renders Number to Min_Fraction literal digits.
+   type Value is record
+      Kind : Value_Kind := Text_Value;
+      Text : Argument_Text := [others => ' '];
+      Len  : Argument_Length := 0;
+      Number : Long_Float := 0.0;
+      --  Literal precision, e.g. 1.50 keeps two fraction digits. A
+      --  literal has at most 18 digits, so at most 18 of them can be
+      --  fractional.
+      Min_Fraction : Natural range 0 .. 18 := 0;
    end record;
 
    function Make_Text (S : String) return Value

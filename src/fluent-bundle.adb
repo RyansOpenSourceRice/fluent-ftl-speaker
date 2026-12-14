@@ -39,8 +39,9 @@ is
    ------------------------------------------------------------------
 
    function Make_Text (S : String) return Value is
-      Result : Value (Text_Value);
+      Result : Value;
    begin
+      Result.Kind := Text_Value;
       Result.Len := S'Length;
       for K in 1 .. S'Length loop
          Result.Text (K) := S (S'First + (K - 1));
@@ -51,19 +52,21 @@ is
    function Make_Number
      (N : Long_Float; Min_Fraction : Natural := 0) return Value
    is
-      Result : Value (Number_Value);
+      Result : Value;
    begin
+      Result.Kind := Number_Value;
       Result.Number := N;
       Result.Min_Fraction := Min_Fraction;
       return Result;
    end Make_Number;
 
    function Make_None (Fallback : String) return Value is
-      Result : Value (None_Value);
+      Result : Value;
    begin
-      Result.Fallback_Len := Fallback'Length;
+      Result.Kind := None_Value;
+      Result.Len := Fallback'Length;
       for K in 1 .. Fallback'Length loop
-         Result.Fallback (K) := Fallback (Fallback'First + (K - 1));
+         Result.Text (K) := Fallback (Fallback'First + (K - 1));
       end loop;
       return Result;
    end Make_None;
@@ -97,6 +100,38 @@ is
       Out_Buf.Len := Out_Buf.Len + Text'Length;
    end Put;
 
+   function None_Image
+     (A : String; B : String := ""; C : String := ""; D : String := "")
+      return String
+     with Post => None_Image'Result'Length <= Max_Argument_Text;
+   --  Diagnostic images such as `$name` are built from source slices
+   --  whose length is only bounded by the resource. The copy stops at
+   --  the buffer cap, so a pathological name truncates the image
+   --  instead of raising, and Make_None's precondition always holds.
+
+   function None_Image
+     (A : String; B : String := ""; C : String := ""; D : String := "")
+      return String
+   is
+      Buf : String (1 .. Max_Argument_Text) := [others => ' '];
+      N   : Natural := 0;
+
+      procedure Add (Part : String) is
+      begin
+         for K in Part'Range loop
+            exit when N = Max_Argument_Text;
+            N := N + 1;
+            Buf (N) := Part (K);
+         end loop;
+      end Add;
+   begin
+      Add (A);
+      Add (B);
+      Add (C);
+      Add (D);
+      return Buf (1 .. N);
+   end None_Image;
+
    ------------------------------------------------------------------
    --  Resolver context
    ------------------------------------------------------------------
@@ -117,19 +152,28 @@ is
    end record;
 
    procedure Push (Ctx : in out Context; Span : S.Text_Span)
-     with Pre => Ctx.Path_Len < Ctx.Path'Last;
+     with Post => Ctx.Path_Len <= Ctx.Path'Last;
+   --  Total: the reference-depth guard keeps the path below its
+   --  capacity, and the full case fails closed instead of raising.
 
    procedure Push (Ctx : in out Context; Span : S.Text_Span) is
    begin
+      if Ctx.Path_Len = Ctx.Path'Last then
+         Ctx.Aborted := True;
+         Fluent.Errors.Report (Ctx.Errors, Too_Large);
+         return;
+      end if;
       Ctx.Path_Len := Ctx.Path_Len + 1;
       Ctx.Path (Ctx.Path_Len) := Span;
    end Push;
 
-   procedure Pop (Ctx : in out Context)
-     with Pre => Ctx.Path_Len > 0;
+   procedure Pop (Ctx : in out Context);
 
    procedure Pop (Ctx : in out Context) is
    begin
+      if Ctx.Path_Len = 0 then
+         return;
+      end if;
       Ctx.Path (Ctx.Path_Len) := (First => 0, Last => 0);
       Ctx.Path_Len := Ctx.Path_Len - 1;
    end Pop;
@@ -329,7 +373,8 @@ is
    procedure Parse_Decimal
      (Text : String; Value : out Long_Float;
       Precision : out Natural; Ok : out Boolean)
-     with Pre => Text'First >= 1;
+     with Pre  => Text'First >= 1,
+          Post => (if Ok then Precision <= 18);
 
    procedure Parse_Decimal
      (Text : String; Value : out Long_Float;
@@ -424,6 +469,9 @@ is
    --  String literal unescaping
    ------------------------------------------------------------------
 
+   function Unescape (Source : String; Span : S.Text_Span) return String
+     with Post => Unescape'Result'Length <= Max_Argument_Text;
+
    function Unescape (Source : String; Span : S.Text_Span) return String is
       Buf : String (1 .. Max_Argument_Text) := [others => ' '];
       N   : Natural := 0;
@@ -438,9 +486,14 @@ is
 
       procedure Emit_Code (Code : Natural) is
          C : constant Natural :=
-           (if Code in 16#D800# .. 16#DFFF# then 16#FFFD# else Code);
+           (if Code in 16#D800# .. 16#DFFF# or else Code > 16#10FFFF#
+            then 16#FFFD#
+            else Code);
       begin
-         --  Lone surrogates become U+FFFD, as UTF-8 output does.
+         --  Lone surrogates and code points beyond the Unicode range
+         --  become U+FFFD, as UTF-8 output does. The reference would
+         --  raise for the latter; a replacement byte is the fail-closed
+         --  equivalent here.
          if C < 16#80# then
             Emit (Character'Val (C));
          elsif C < 16#800# then
@@ -461,16 +514,25 @@ is
       procedure Hex_Value
         (Text : String; Pos : Positive; Len : Natural;
          Value : out Natural; Ok : out Boolean)
+        with Pre  => Len in 4 .. 6 and then Pos <= Natural'Last - Len,
+             Post => (if Ok then Pos + Len - 1 <= Text'Last);
+
+      procedure Hex_Value
+        (Text : String; Pos : Positive; Len : Natural;
+         Value : out Natural; Ok : out Boolean)
       is
          Result : Natural := 0;
          D      : Natural;
       begin
          Value := 0;
          Ok := False;
+         --  Check the whole range once: then a complete run implies
+         --  every digit lies inside Text, which is what the caller
+         --  needs to know before stepping past the escape.
+         if Pos > Text'Last or else Len - 1 > Text'Last - Pos then
+            return;
+         end if;
          for K in 0 .. Len - 1 loop
-            if Pos + K > Text'Last then
-               return;
-            end if;
             case Text (Pos + K) is
                when '0' .. '9' =>
                   D := Character'Pos (Text (Pos + K))
@@ -484,22 +546,37 @@ is
                when others =>
                   return;
             end case;
+            --  Unreachable for Len <= 6 (the largest value is
+            --  16#FFFFFF#); it keeps the multiply's overflow check
+            --  local instead of asking for the accumulator's bound.
+            if Result > (Natural'Last - 15) / 16 then
+               return;
+            end if;
             Result := Result * 16 + D;
          end loop;
          Value := Result;
          Ok := True;
       end Hex_Value;
 
-      Pos : Positive := Span.First;
+      Pos : Natural := Span.First;
       Hex : Natural;
       Ok  : Boolean;
    begin
-      if not S.Is_Present (Span) then
+      --  The span always lies inside the source it was parsed from; the
+      --  bounds test makes the indexing local, and the upper margin
+      --  keeps the escape look-ahead (up to seven characters) and
+      --  Span.Last + 1 inside the machine integer.
+      if not S.Is_Present (Span)
+        or else Span.First < Source'First
+        or else Span.Last > Source'Last
+        or else Span.Last > Natural'Last - 8
+      then
          return "";
       end if;
       while Pos <= Span.Last loop
          pragma Loop_Variant (Increases => Pos);
          pragma Loop_Invariant (Pos in Span.First .. Span.Last + 1);
+         pragma Loop_Invariant (N <= Max_Argument_Text);
          if Source (Pos) /= '\' then
             Emit (Source (Pos));
             Pos := Pos + 1;
@@ -684,16 +761,22 @@ is
             Put (Out_Buf, String (V.Text (1 .. V.Len)));
          when None_Value =>
             Put (Out_Buf, "{");
-            if V.Fallback_Len = 0 then
+            if V.Len = 0 then
                Put (Out_Buf, "???");
             else
-               Put (Out_Buf, String (V.Fallback (1 .. V.Fallback_Len)));
+               Put (Out_Buf, String (V.Text (1 .. V.Len)));
             end if;
             Put (Out_Buf, "}");
          when Number_Value =>
             declare
-               Min  : constant Natural := V.Min_Fraction;
-               Max  : constant Natural := Natural'Max (Min, 3);
+               --  The option record is bounded at 15 digits (Intl's
+               --  own cap is 20, the formatter's M2a surface is 3);
+               --  the literal keeps up to 18, so clamp for the call.
+               --  Anything above 3 is refused by the formatter either
+               --  way, so the clamp changes no output.
+               Min  : constant Natural :=
+                 (if V.Min_Fraction > 15 then 15 else V.Min_Fraction);
+               Max  : constant Natural := (if Min >= 3 then Min else 3);
                Buf  : String (1 .. 64);
                Len  : Natural;
                Good : Boolean;
@@ -772,7 +855,7 @@ is
             end if;
          end loop;
          --  Inside a term, unbound parameters are not errors.
-         Result := Make_None ("$" & Name);
+         Result := Make_None (None_Image ("$", Name));
          return;
       end if;
 
@@ -783,7 +866,7 @@ is
          end if;
       end loop;
       Fluent.Errors.Report (Ctx.Errors, Unknown_Variable);
-      Result := Make_None ("$" & Name);
+      Result := Make_None (None_Image ("$", Name));
    end Eval_Variable;
 
    procedure Eval_Message
@@ -805,7 +888,7 @@ is
       Find (B, Name, False, Index, Found);
       if not Found then
          Fluent.Errors.Report (Ctx.Errors, Unknown_Message);
-         Result := Make_None (Name);
+         Result := Make_None (None_Image (Name));
          return;
       end if;
 
@@ -813,14 +896,21 @@ is
          Find_Attribute (B, Index, Attr, Span, Found);
          if not Found then
             Fluent.Errors.Report (Ctx.Errors, Unknown_Attribute);
-            Result := Make_None (Name & "." & Attr);
+            Result := Make_None (None_Image (Name, ".", Attr));
             return;
          end if;
       else
+         --  Find only returns message/term entries; the kind test makes
+         --  the variant read local rather than relying on that.
+         if B.Entries (Index).Kind not in S.Message | S.Term then
+            Fluent.Errors.Report (Ctx.Errors, Unknown_Message);
+            Result := Make_None (None_Image (Name));
+            return;
+         end if;
          Span := B.Entries (Index).Value;
          if not S.Is_Present (Span) then
             Fluent.Errors.Report (Ctx.Errors, Missing_Value);
-            Result := Make_None (Name);
+            Result := Make_None (None_Image (Name));
             return;
          end if;
       end if;
@@ -875,7 +965,7 @@ is
       Find (B, Name, True, Index, Found);
       if not Found then
          Fluent.Errors.Report (Ctx.Errors, Unknown_Term);
-         Result := Make_None ("-" & Name);
+         Result := Make_None (None_Image ("-", Name));
          return;
       end if;
 
@@ -883,14 +973,14 @@ is
          Find_Attribute (B, Index, Attr, Span, Found);
          if not Found then
             Fluent.Errors.Report (Ctx.Errors, Unknown_Attribute);
-            Result := Make_None ("-" & Name & "." & Attr);
+            Result := Make_None (None_Image ("-", Name, ".", Attr));
             return;
          end if;
       else
          Span := B.Entries (Index).Value;
          if not S.Is_Present (Span) then
             Fluent.Errors.Report (Ctx.Errors, Missing_Value);
-            Result := Make_None ("-" & Name);
+            Result := Make_None (None_Image ("-", Name));
             return;
          end if;
       end if;
@@ -978,7 +1068,7 @@ is
       case V.Kind is
          when None_Value =>
             Result := Make_None
-              ("NUMBER(" & String (V.Fallback (1 .. V.Fallback_Len)) & ")");
+              (None_Image ("NUMBER(", String (V.Text (1 .. V.Len)), ")"));
          when Number_Value =>
             --  M2a: the option surface is M2b; the value keeps its
             --  literal precision.
@@ -1041,12 +1131,12 @@ is
       begin
          if Index = 0 then
             Fluent.Errors.Report (Ctx.Errors, Unknown_Function);
-            Result := Make_None (Name & "()");
+            Result := Make_None (None_Image (Name, "()"));
             return;
          end if;
          if B.Functions.Handlers (Index) = null then
             Fluent.Errors.Report (Ctx.Errors, Unsupported_Type);
-            Result := Make_None (Name & "()");
+            Result := Make_None (None_Image (Name, "()"));
             return;
          end if;
          Result := B.Functions.Handlers (Index).all (Params);
