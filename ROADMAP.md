@@ -15,27 +15,46 @@
   comparison (39/39 byte-identical); invalid patterns become Junk with
   entry-level recovery; discontinued variant-list syntax explicitly
   rejected; zero build warnings; Silver proof green.
+- **M2a (0.2.0)** — resolver core: literals, variables, message/term
+  references, attributes, term parameter scopes, selects and plural
+  categories, isolation, runtime functions, transforms, bounded
+  expansion and cycle detection.
+- **M2b (0.3.0)** — `NUMBER` option surface: the reference's allowed
+  list (`minimumFractionDigits`, `maximumFractionDigits`,
+  `minimumIntegerDigits`, `useGrouping`), the raw fallback for an
+  invalid option, and the decimal formatter's 18-digit surface. The
+  caller-side currency/unit styles and the significant-digit options
+  are host-text concerns and stay out of the decimal formatter; their
+  one upstream assertion is recorded as Ada-equivalent.
+  Two notes carried forward from M2b:
+  - **Parity count corrected to 245.** The old matrix regeneration
+    command matched only double-quoted test names and missed
+    `functions_builtin_test.js`'s single-quoted
+    `FluentNumber argument, style="currency", currency="USD"` case, so
+    that suite has 15 cases, not 14. The matrix now inventories 245
+    upstream cases: 174 green, 41 DATETIME (M2c), 2 locale-bound (M3b),
+    10 resource-loading (M3c), 17 Ada-equivalent host assertions, 1
+    documented parser divergence. Of the 8 NUMBER cases, 4 are green
+    and 4 Ada-equivalent (date/datetime arguments are epoch-millisecond
+    numbers in the Ada API, the caller-side currency style is host
+    text and is ignored by the reference builtin too, and the
+    unsupported-object argument has no Ada counterpart).
+  - **Number rounding models the binary double.** `Format_Number`
+    rounds the IEEE double, while V8's `Intl.NumberFormat` rounds the
+    value's shortest round-trip decimal. Every upstream parity case
+    agrees, but an edge value whose shortest decimal departs from its
+    binary expansion near the requested digit can differ (for example
+    `1.005` at two digits: `1.01` in Intl, `1.00` here;
+    `999999999999999.9`: `.9` in Intl, `.875` here). This is a recorded
+    limitation in `SPECIFICATION.md`, `DESIGN.md`, and `CHANGELOG.md`,
+    not a silent truncation; a shortest-decimal converter is a future
+    change only if a consumer needs exact Intl parity at that edge.
 
 ## Planned
 
-- **M2a (done, 0.2.0)** — resolver core: literals, variables,
-  message/term references, attributes, term parameter scopes, selects
-  and plural categories, isolation, runtime functions, transforms,
-  bounded expansion and cycle detection.
-- **M2b (done, 0.3.0)** — `NUMBER` option surface: the reference's
-  allowed list (`minimumFractionDigits`, `maximumFractionDigits`,
-  `minimumIntegerDigits`, `useGrouping`), the raw fallback for an
-  invalid option, and the decimal formatter's 18-digit surface. The
-  matrix now inventories 245 upstream cases (the old count missed one
-  single-quoted test name): 174 green, 41 DATETIME, 2 locale-bound, 10
-  resource-loading, 17 Ada-equivalent host assertions, 1 documented
-  parser divergence. The caller-side currency/unit styles and the
-  significant-digit options are host-text concerns and stay out of the
-  decimal formatter; their one upstream assertion is recorded as
-  Ada-equivalent.
 - **M2c** — `DATETIME` with Temporal-shaped values and vendored IANA
   zone rules; `temporal_test` and the date cases of the argument,
-  isolation, and runtime-function suites.
+  isolation, and runtime-function suites (41 matrix cases).
 - **M3** — CLDR plural subset per locale behind
   `Fluent.Locale.Plural_Of`, validated against `Intl.*` goldens;
   langneg/prefix locale fallback (`fr-CA → fr → en-US`, lookup,
