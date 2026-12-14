@@ -80,12 +80,23 @@
   Two real fail-closed gaps closed with this: a diagnostic image longer
   than `Max_Argument_Text` and a `\U` escape above `16#10FFFF#` used to
   raise (the image truncates, the code point becomes U+FFFD).
+  `Function_Handler` is a procedure with an `out` result for the same
+  reason: SPARK's feasibility check on a function type cannot be
+  discharged when the result is a record with an array component (it
+  fails down to a 64-character buffer, while a bare-array result or a
+  scalar-only record is fine), and an `out` parameter has no such
+  obligation.
   Measurement note: an unprovable check costs its full timeout and is
   then retried, so ~70 unprovable checks made the unit look like a
-  multi-hour job (and one CI run reached the 1.5 h mark before being
-  cancelled) while the provers were fine. After the fixes above the
-  whole unit proves at the calibrated budget; the recorded run is the
-  calibration for 0.2.0.
+  multi-hour job (one CI run reached the 1.5 h mark before being
+  cancelled) while the provers themselves were fine.
+  Calibration (2026-12, resolver included): 2062 checks, 0 unproved,
+  `--steps=100000 --timeout=120 --no-loop-unrolling` under the 6 GiB
+  address-space cap; full run ≈16 min from a clean session, peak
+  prover-tree RSS 1.3 GiB, hardest successful check 27 267 steps
+  (about 3.7× headroom in the step budget). The budget is unchanged
+  from M1b: what changed is that every check became provable, not
+  that the prover got more room.
 - M1b dedent is a pre-scan, not a transform: each `Parse_Elements`
   pass first scans its span for the value's common indent (minimum
   leading-space count over the value's own non-blank lines — first
