@@ -27,6 +27,17 @@
   E0018).
 - `Fluent.Pattern` accepts attributed term calls as selectors
   (`-term.attr(arg: …) ->`), matching the fixtures.
+- `Value` is a flat record (`Kind`, `Text`/`Len`, `Number`,
+  `Min_Fraction`) rather than a variant; a none value carries its
+  fallback image in `Text`. Code that read `V.Fallback` /
+  `V.Fallback_Len` reads `V.Text` / `V.Len`.
+- Values fail closed at the documented bounds instead of raising: a
+  source span outside the parsed source, an identifier longer than
+  `Max_Identifier_Length`, a diagnostic image longer than
+  `Max_Argument_Text` (truncated), and a `\U` escape above `16#10FFFF#`
+  (becomes U+FFFD, like a lone surrogate) all resolve to the same
+  behaviour as the reference's own error paths or to a replacement
+  character, never to a constraint error.
 - Version moved to 0.2.0.
 
 ## Unreleased (test harness — AUnit)

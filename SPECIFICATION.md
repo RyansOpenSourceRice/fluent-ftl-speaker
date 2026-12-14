@@ -65,10 +65,14 @@ Upstream conformance: `https://github.com/projectfluent/fluent`
 - `Fluent.Bundle` (M2a) — fixed capacities (`Max_Source = 65_536`,
   `Max_Entries = 128`, `Max_Arguments = 32`, `Max_Argument_Text = 4_096`,
   `Max_Output = 4_096`, `Max_Depth = 8`, `Max_Functions = 8`,
-  `Max_Call_Arguments = 4`). `Value` is a discriminated record
-  (`Text`, `Number` with literal precision, `None` with a fallback
-  token); `Argument` / `Argument_Array` are the caller's `$name`
-  bindings. `Bundle` owns a copy of the source and the entry table
+  `Max_Call_Arguments = 4`). `Value` is a flat record: `Kind`, a
+  bounded `Text`/`Len` image, `Number` with `Min_Fraction` literal
+  precision. Text values render `Text (1 .. Len)`; none values (the
+  reference resolver's "no correct value") render the same field inside
+  braces as the fallback, e.g. `{$name}`. The flat form is deliberate:
+  a variant cannot be reassigned through an `out` parameter in SPARK,
+  and one shared text buffer is a smaller worst case than two.
+  `Argument` / `Argument_Array` are the caller's `$name` bindings. `Bundle` owns a copy of the source and the entry table
   (`Source`, `Source_Len`, `Entries`, `Count`), the locale tag, the
   function registry, the isolation switch, and an optional text
   transform. `Create(Tag, Source, Entries, Count, Into, Status)` copies
