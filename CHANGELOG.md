@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.3.0 (M2b — NUMBER option surface)
+
+- `NUMBER()` now implements the reference's allowed option list:
+  `minimumFractionDigits`, `maximumFractionDigits`,
+  `minimumIntegerDigits`, and `useGrouping`. Caller options merge over
+  the argument's own options (the reference's
+  `{...arg.opts, ...opts}`), and an unusable option value reports
+  `Invalid_Option` and renders the raw decimal fallback — the same
+  place where the reference reports the `Intl` `RangeError` and falls
+  back to `String(value)`.
+- Options the reference's `NUMBER_ALLOWED` list does not contain
+  (`style`, `currency`, `currencyDisplay`, `unitDisplay`, the
+  significant-digit options, unknown names) are ignored, as in the
+  reference. Currency/unit styles are a caller-side host-text concern;
+  a date or datetime argument is an epoch-millisecond number in the
+  Ada API.
+- `Fluent.Locale.Format_Number` is now a decimal formatter rather than
+  a three-fraction-digit one: up to 18 fraction digits, configurable
+  grouping, minimum integer digits, half-away-from-zero rounding, and
+  a 10^18 magnitude bound. `Number_Options` gains
+  `Minimum_Integer_Digits` and widens the fraction fields to 18.
+  `Value` carries the number options (`Max_Fraction`,
+  `Max_Fraction_Set`, `Use_Grouping`, `Min_Integer`, `Options_Ok`) so
+  literals, caller values, and `NUMBER()` results all format through
+  one path; `Make_Number` gains a `Number_Options` overload.
+- Literal precision is no longer capped at three fraction digits:
+  `1.2345` renders as `1.2345` and `1.0300` keeps its trailing zero.
+  Values are rounded from their binary double; Intl rounds the
+  shortest decimal representation, so a value whose shortest decimal
+  differs from its binary expansion near the requested digit (for
+  example `1.005` at two digits, or `999999999999999.9`) can differ.
+  No upstream case exercises that edge; the model is documented in
+  `DESIGN.md` and `SPECIFICATION.md`.
+- Parity: `tests/parity/MATRIX.md` now inventories 245 cases — the
+  old regeneration command only matched double-quoted test names and
+  missed `functions_builtin_test.js`'s single-quoted currency case.
+  Of the 8 NUMBER cases, 4 are green and 4 are Ada-equivalent (the
+  date/datetime argument shape, the caller-side currency option bag,
+  and the unsupported-object argument); the 7 DATETIME cases in the
+  same file are M2c. Totals: 174 green, 41 DATETIME, 2 locale-bound,
+  10 resource-loading, 17 Ada-equivalent, 1 documented divergence.
+- Version moved to 0.3.0.
+
 ## 0.2.0 (M2a — resolver core)
 
 - Added `Fluent.Bundle` as a real resolver: `Create` copies a parsed

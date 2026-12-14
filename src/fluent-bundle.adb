@@ -58,6 +58,24 @@ is
       Result.Kind := Number_Value;
       Result.Number := N;
       Result.Min_Fraction := Min_Fraction;
+      --  No explicit maximum: the formatter uses max(minimum, 3), as
+      --  Intl does when only `minimumFractionDigits` is provided.
+      Result.Max_Fraction_Set := False;
+      return Result;
+   end Make_Number;
+
+   function Make_Number
+     (N : Long_Float; Options : Fluent.Locale.Number_Options) return Value
+   is
+      Result : Value;
+   begin
+      Result.Kind := Number_Value;
+      Result.Number := N;
+      Result.Min_Fraction := Options.Minimum_Fraction_Digits;
+      Result.Max_Fraction := Options.Maximum_Fraction_Digits;
+      Result.Max_Fraction_Set := True;
+      Result.Use_Grouping := Options.Use_Grouping;
+      Result.Min_Integer := Options.Minimum_Integer_Digits;
       return Result;
    end Make_Number;
 
@@ -779,6 +797,76 @@ is
       end loop;
    end Render_Elements;
 
+   procedure Emit_Number
+     (B : Bundle; V : Value; Ctx : in out Context; Out_Buf : in out Sink)
+     with Pre => V.Kind = Number_Value;
+   --  The number branch of Emit_Value, isolated so the formatter's
+   --  option arithmetic does not inflate the renderer's worst case.
+
+   procedure Emit_Number
+     (B : Bundle; V : Value; Ctx : in out Context; Out_Buf : in out Sink)
+   is
+      Buf     : String (1 .. 96);
+      Len     : Natural;
+      Good    : Boolean;
+      Invalid : Boolean := not V.Options_Ok;
+      Eff_Min : Natural := 0;
+      Eff_Max : Natural := 3;
+      Group   : Boolean := True;
+      Min_Int : Natural := 1;
+   begin
+      if V.Number /= V.Number then
+         Put (Out_Buf, "NaN");
+         return;
+      end if;
+      if abs V.Number > Long_Float'Last / 4.0 then
+         if V.Number < 0.0 then
+            Put (Out_Buf, "-");
+         end if;
+         Put (Out_Buf, Infinity_Mark);
+         return;
+      end if;
+
+      if not Invalid then
+         --  An explicit maximum wins; otherwise Intl's default is
+         --  max(minimumFractionDigits, 3).
+         Eff_Max :=
+           (if V.Max_Fraction_Set
+            then V.Max_Fraction
+            elsif V.Min_Fraction > 3
+            then V.Min_Fraction
+            else 3);
+         if V.Min_Fraction > Eff_Max then
+            Invalid := True;
+         end if;
+      end if;
+
+      if Invalid then
+         --  The reference reports the Intl RangeError and formats the
+         --  raw number (no grouping, no padding): `String(value)`.
+         Fluent.Errors.Report (Ctx.Errors, Invalid_Option);
+         Group := False;
+      else
+         Eff_Min := V.Min_Fraction;
+         Group   := V.Use_Grouping;
+         Min_Int := V.Min_Integer;
+      end if;
+
+      Fluent.Locale.Format_Number
+        (B.Tag, V.Number,
+         (Use_Grouping            => Group,
+          Minimum_Integer_Digits  => Min_Int,
+          Minimum_Fraction_Digits => Eff_Min,
+          Maximum_Fraction_Digits =>
+            (if Invalid then Fluent.Locale.Max_Fraction_Digits else Eff_Max)),
+         Buf, Len, Good);
+      if Good then
+         Put (Out_Buf, Buf (1 .. Len));
+      else
+         Fluent.Errors.Report (Ctx.Errors, Invalid_Option);
+      end if;
+   end Emit_Number;
+
    procedure Emit_Value
      (B : Bundle; V : Value; Ctx : in out Context; Out_Buf : in out Sink)
    is
@@ -795,40 +883,7 @@ is
             end if;
             Put (Out_Buf, "}");
          when Number_Value =>
-            declare
-               --  The option record is bounded at 15 digits (Intl's
-               --  own cap is 20, the formatter's M2a surface is 3);
-               --  the literal keeps up to 18, so clamp for the call.
-               --  Anything above 3 is refused by the formatter either
-               --  way, so the clamp changes no output.
-               Min  : constant Natural :=
-                 (if V.Min_Fraction > 15 then 15 else V.Min_Fraction);
-               Max  : constant Natural := (if Min >= 3 then Min else 3);
-               Buf  : String (1 .. 64);
-               Len  : Natural;
-               Good : Boolean;
-               Opts : constant Fluent.Locale.Number_Options :=
-                 (Use_Grouping => True,
-                  Minimum_Fraction_Digits => Min,
-                  Maximum_Fraction_Digits => Max);
-            begin
-               if V.Number /= V.Number then
-                  Put (Out_Buf, "NaN");
-               elsif abs V.Number > Long_Float'Last / 4.0 then
-                  if V.Number < 0.0 then
-                     Put (Out_Buf, "-");
-                  end if;
-                  Put (Out_Buf, Infinity_Mark);
-               else
-                  Fluent.Locale.Format_Number
-                    (B.Tag, V.Number, Opts, Buf, Len, Good);
-                  if Good then
-                     Put (Out_Buf, Buf (1 .. Len));
-                  else
-                     Fluent.Errors.Report (Ctx.Errors, Invalid_Option);
-                  end if;
-               end if;
-            end;
+            Emit_Number (B, V, Ctx, Out_Buf);
       end case;
    end Emit_Value;
 
@@ -1107,11 +1162,59 @@ is
       end loop;
    end First_Positional;
 
+   procedure Option_Natural
+     (V : Value; Max : Natural; Number : out Natural; Ok : out Boolean)
+   --  A named NUMBER option that Intl accepts as a non-negative integer
+   --  in 0 .. Max. Anything else (a string, a negative value, a
+   --  fractional value) is the reference's RangeError.
+   is
+   begin
+      Number := 0;
+      Ok := False;
+      if V.Kind = Number_Value
+        and then V.Number = V.Number
+        and then V.Number >= 0.0
+        and then V.Number <= Long_Float (Max)
+        and then V.Number = Long_Float'Rounding (V.Number)
+      then
+         Number := Natural (V.Number);
+         Ok := True;
+      end if;
+   end Option_Natural;
+
+   procedure Option_Grouping
+     (V : Value; Grouping : out Boolean; Ok : out Boolean)
+   --  Intl's `useGrouping` accepts a boolean or "always"/"auto"/"min2"/
+   --  "never". FTL only has strings and numbers, so a Text_Value is the
+   --  usable shape; a number is the reference's RangeError.
+   is
+   begin
+      Grouping := True;
+      Ok := False;
+      if V.Kind = Text_Value then
+         declare
+            S : constant String := String (V.Text (1 .. V.Len));
+         begin
+            if S = "true" or else S = "always" or else S = "auto"
+              or else S = "min2"
+            then
+               Grouping := True;
+               Ok := True;
+            elsif S = "false" or else S = "never" then
+               Grouping := False;
+               Ok := True;
+            end if;
+         end;
+      end if;
+   end Option_Grouping;
+
    procedure Builtin_Number
      (C : Call; Ctx : in out Context; Result : out Value)
    is
       Found : Boolean;
       V     : Value;
+      Num   : Natural;
+      Good  : Boolean;
    begin
       First_Positional (C, V, Found);
       if not Found then
@@ -1122,14 +1225,87 @@ is
       case V.Kind is
          when None_Value =>
             Result := Make_None
-              (None_Image ("NUMBER(", String (V.Text (1 .. V.Len)), ")"));
-         when Number_Value =>
-            --  M2a: the option surface is M2b; the value keeps its
-            --  literal precision.
-            Result := V;
+              (None_Image
+                 ("NUMBER(",
+                  (if V.Len = 0
+                   then "???"
+                   else String (V.Text (1 .. V.Len))),
+                  ")"));
+            return;
          when Text_Value =>
             Fluent.Errors.Report (Ctx.Errors, Unsupported_Type);
             Result := Make_None ("NUMBER()");
+            return;
+         when Number_Value =>
+            --  Merge the call's named options over the argument's own
+            --  options, as the reference's `{...arg.opts, ...opts}`
+            --  does. Only the NUMBER-allowed names are considered;
+            --  everything else is ignored (style, currency, unit and
+            --  the datetime options are not in that list).
+            for K in 1 .. C.Count loop
+               if C.Items (K).Is_Named then
+                  if Name_Matches
+                    (C.Items (K).Name, C.Items (K).Name_Len,
+                     "minimumFractionDigits")
+                  then
+                     Option_Natural
+                       (C.Items (K).Item,
+                        Fluent.Locale.Max_Fraction_Digits, Num, Good);
+                     if Good then
+                        V.Min_Fraction := Num;
+                     else
+                        V.Options_Ok := False;
+                     end if;
+                  elsif Name_Matches
+                    (C.Items (K).Name, C.Items (K).Name_Len,
+                     "maximumFractionDigits")
+                  then
+                     Option_Natural
+                       (C.Items (K).Item,
+                        Fluent.Locale.Max_Fraction_Digits, Num, Good);
+                     if Good then
+                        V.Max_Fraction := Num;
+                        V.Max_Fraction_Set := True;
+                     else
+                        V.Options_Ok := False;
+                     end if;
+                  elsif Name_Matches
+                    (C.Items (K).Name, C.Items (K).Name_Len,
+                     "minimumIntegerDigits")
+                  then
+                     Option_Natural
+                       (C.Items (K).Item,
+                        Fluent.Locale.Max_Integer_Digits, Num, Good);
+                     if Good and then Num >= 1 then
+                        V.Min_Integer := Num;
+                     else
+                        V.Options_Ok := False;
+                     end if;
+                  elsif Name_Matches
+                    (C.Items (K).Name, C.Items (K).Name_Len,
+                     "useGrouping")
+                  then
+                     declare
+                        G  : Boolean;
+                        OK : Boolean;
+                     begin
+                        Option_Grouping (C.Items (K).Item, G, OK);
+                        if OK then
+                           V.Use_Grouping := G;
+                        else
+                           V.Options_Ok := False;
+                        end if;
+                     end;
+                  end if;
+               end if;
+            end loop;
+            if V.Options_Ok
+              and then V.Max_Fraction_Set
+              and then V.Min_Fraction > V.Max_Fraction
+            then
+               V.Options_Ok := False;
+            end if;
+            Result := V;
       end case;
    end Builtin_Number;
 
