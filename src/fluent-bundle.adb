@@ -115,7 +115,7 @@ is
       return String
    is
       Buf : String (1 .. Max_Argument_Text) := [others => ' '];
-      N   : Natural := 0;
+      N   : Natural range 0 .. Max_Argument_Text := 0;
 
       procedure Add (Part : String) is
       begin
@@ -288,11 +288,22 @@ is
    procedure Find_Attribute
      (B : Bundle; Index : Positive; Name : String;
       Span : out S.Text_Span; Found : out Boolean)
+     with Pre => Index in B.Entries'Range;
+   --  The entry index comes from Find, whose postcondition bounds it.
+
+   procedure Find_Attribute
+     (B : Bundle; Index : Positive; Name : String;
+      Span : out S.Text_Span; Found : out Boolean)
    is
       E : constant S.Entry_Node := B.Entries (Index);
    begin
       Span := (First => 0, Last => 0);
       Found := False;
+      --  Only messages and terms carry attributes; the test keeps the
+      --  variant read local instead of relying on the caller's entry.
+      if E.Kind not in S.Message | S.Term then
+         return;
+      end if;
       for A in 1 .. E.Attr_Count loop
          if Name_Matches (E.Attrs (A).Id, E.Attrs (A).Id_Len, Name) then
             Span := E.Attrs (A).Value;
@@ -542,7 +553,10 @@ is
          --  Check the whole range once: then a complete run implies
          --  every digit lies inside Text, which is what the caller
          --  needs to know before stepping past the escape.
-         if Pos > Text'Last or else Len - 1 > Text'Last - Pos then
+         if Pos < Text'First
+           or else Pos > Text'Last
+           or else Len - 1 > Text'Last - Pos
+         then
             return;
          end if;
          for K in 0 .. Len - 1 loop
@@ -1469,6 +1483,16 @@ is
       Into   : out String;
       Length : out Natural;
       Errors : in out Error_State)
+     with Pre => Into'First = 1;
+
+   procedure Format_Entry
+     (B      : Bundle;
+      Root   : S.Text_Span;
+      Span   : S.Text_Span;
+      Args   : Argument_Array;
+      Into   : out String;
+      Length : out Natural;
+      Errors : in out Error_State)
    is
       Ctx     : Context;
       Out_Buf : Sink;
@@ -1530,6 +1554,10 @@ is
             Into (Into'First + Id'Length + 1) := '}';
             Length := Id'Length + 2;
          end if;
+         return;
+      end if;
+      if B.Entries (Index).Kind not in S.Message | S.Term then
+         Fluent.Errors.Report (Errors, Unknown_Message);
          return;
       end if;
       if not S.Is_Present (B.Entries (Index).Value) then
