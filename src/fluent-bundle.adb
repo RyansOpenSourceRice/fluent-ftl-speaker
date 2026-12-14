@@ -21,6 +21,7 @@ is
    package P renames Fluent.Pattern;
    use type S.Entry_Kind;
    use type P.Element_Kind;
+   use type P.Expression_Kind;
    use type P.Variant_Key_Kind;
 
    --  Reference limit: placeables expanded per format call.
@@ -240,7 +241,14 @@ is
    begin
       Name := [others => ' '];
       Len := 0;
-      if not S.Is_Present (Span) then
+      --  An identifier that lies outside the source or exceeds the
+      --  identifier buffer matches nothing (length zero) instead of
+      --  raising; the parser caps identifiers at the same width.
+      if not S.Is_Present (Span)
+        or else Span.First < Source'First
+        or else Span.Last > Source'Last
+        or else Span.Last - Span.First >= S.Max_Identifier_Length
+      then
          return;
       end if;
       Len := S.Identifier_Length (Span.Last - Span.First + 1);
@@ -317,6 +325,11 @@ is
       pragma Unreferenced (Span);
       return Found;
    end Has_Attribute;
+
+   function Find_Function (B : Bundle; Name : String) return Natural
+     with Post => Find_Function'Result <= B.Functions.Count;
+   --  The result is an index into the registry (0 when not found), so
+   --  callers may index Handlers/Names with it.
 
    function Find_Function (B : Bundle; Name : String) return Natural is
    begin
@@ -948,6 +961,8 @@ is
       Ctx   : in out Context;
       Args  : Argument_Array;
       Result : out Value)
+     with Pre => Id in P.Expression_Index
+       and then Tree.Expressions (Id).Kind = P.Term_Reference
    is
       Sources : constant String := B.Source (1 .. B.Source_Len);
       E       : constant P.Expression_Node := Tree.Expressions (Id);
@@ -977,6 +992,11 @@ is
             return;
          end if;
       else
+         if B.Entries (Index).Kind not in S.Message | S.Term then
+            Fluent.Errors.Report (Ctx.Errors, Unknown_Term);
+            Result := Make_None (None_Image ("-", Name));
+            return;
+         end if;
          Span := B.Entries (Index).Value;
          if not S.Is_Present (Span) then
             Fluent.Errors.Report (Ctx.Errors, Missing_Value);
@@ -1007,21 +1027,41 @@ is
       Ctx.Term_Count := 0;
       for K in 0 .. E.Argument_Count - 1 loop
          declare
-            A : constant P.Argument_Node :=
-              Tree.Arguments
-                (Tree.Argument_Refs (E.First_Argument + K));
-            V : Value;
+            Ref_Index : constant Natural := E.First_Argument + K;
          begin
-            Eval_Expression (B, Tree, A.Value, Depth, Ctx, Args, V);
-            if A.Is_Named and then Ctx.Term_Count < Max_Call_Arguments then
-               Ctx.Term_Count := Ctx.Term_Count + 1;
-               Copy_Name
-                 (Sources, A.Name,
-                  Ctx.Term_Args (Ctx.Term_Count).Name,
-                  Ctx.Term_Args (Ctx.Term_Count).Name_Len);
-               Ctx.Term_Args (Ctx.Term_Count).Is_Named := True;
-               Ctx.Term_Args (Ctx.Term_Count).Item := V;
+            --  Argument ranges hold by construction in a parsed tree;
+            --  testing them here keeps the ref-pool indexing local.
+            if Ref_Index not in P.Argument_Index then
+               Fluent.Errors.Report (Ctx.Errors, Parse_Error);
+               Result := Make_None ("???");
+               return;
             end if;
+            declare
+               Ref : constant Natural := Tree.Argument_Refs (Ref_Index);
+            begin
+               if Ref not in P.Argument_Index then
+                  Fluent.Errors.Report (Ctx.Errors, Parse_Error);
+                  Result := Make_None ("???");
+                  return;
+               end if;
+               declare
+                  A : constant P.Argument_Node := Tree.Arguments (Ref);
+                  V : Value;
+               begin
+                  Eval_Expression (B, Tree, A.Value, Depth, Ctx, Args, V);
+                  if A.Is_Named
+                    and then Ctx.Term_Count < Max_Call_Arguments
+                  then
+                     Ctx.Term_Count := Ctx.Term_Count + 1;
+                     Copy_Name
+                       (Sources, A.Name,
+                        Ctx.Term_Args (Ctx.Term_Count).Name,
+                        Ctx.Term_Args (Ctx.Term_Count).Name_Len);
+                     Ctx.Term_Args (Ctx.Term_Count).Is_Named := True;
+                     Ctx.Term_Args (Ctx.Term_Count).Item := V;
+                  end if;
+               end;
+            end;
          end;
       end loop;
 
@@ -1087,6 +1127,8 @@ is
       Ctx   : in out Context;
       Args  : Argument_Array;
       Result : out Value)
+     with Pre => Id in P.Expression_Index
+       and then Tree.Expressions (Id).Kind = P.Function_Reference
    is
       Sources : constant String := B.Source (1 .. B.Source_Len);
       E       : constant P.Expression_Node := Tree.Expressions (Id);
@@ -1095,24 +1137,39 @@ is
    begin
       for K in 0 .. E.Function_Argument_Count - 1 loop
          declare
-            A : constant P.Argument_Node :=
-              Tree.Arguments
-                (Tree.Argument_Refs
-                   (E.First_Function_Argument + K));
-            V : Value;
+            Ref_Index : constant Natural := E.First_Function_Argument + K;
          begin
-            Eval_Expression (B, Tree, A.Value, Depth, Ctx, Args, V);
-            if Params.Count < Max_Call_Arguments then
-               Params.Count := Params.Count + 1;
-               Params.Items (Params.Count).Is_Named := A.Is_Named;
-               if A.Is_Named then
-                  Copy_Name
-                    (Sources, A.Name,
-                     Params.Items (Params.Count).Name,
-                     Params.Items (Params.Count).Name_Len);
-               end if;
-               Params.Items (Params.Count).Item := V;
+            if Ref_Index not in P.Argument_Index then
+               Fluent.Errors.Report (Ctx.Errors, Parse_Error);
+               Result := Make_None ("???");
+               return;
             end if;
+            declare
+               Ref : constant Natural := Tree.Argument_Refs (Ref_Index);
+            begin
+               if Ref not in P.Argument_Index then
+                  Fluent.Errors.Report (Ctx.Errors, Parse_Error);
+                  Result := Make_None ("???");
+                  return;
+               end if;
+               declare
+                  A : constant P.Argument_Node := Tree.Arguments (Ref);
+                  V : Value;
+               begin
+                  Eval_Expression (B, Tree, A.Value, Depth, Ctx, Args, V);
+                  if Params.Count < Max_Call_Arguments then
+                     Params.Count := Params.Count + 1;
+                     Params.Items (Params.Count).Is_Named := A.Is_Named;
+                     if A.Is_Named then
+                        Copy_Name
+                          (Sources, A.Name,
+                           Params.Items (Params.Count).Name,
+                           Params.Items (Params.Count).Name_Len);
+                     end if;
+                     Params.Items (Params.Count).Item := V;
+                  end if;
+               end;
+            end;
          end;
       end loop;
 
@@ -1151,6 +1208,8 @@ is
       Ctx   : in out Context;
       Args  : Argument_Array;
       Result : out Value)
+     with Pre => Id in P.Expression_Index
+       and then Tree.Expressions (Id).Kind = P.Select_Expression
    is
       Sources : constant String := B.Source (1 .. B.Source_Len);
       E       : constant P.Expression_Node := Tree.Expressions (Id);
@@ -1162,9 +1221,23 @@ is
       if Sel.Kind /= None_Value then
          for K in 0 .. E.Variant_Count - 1 loop
             declare
-               V        : constant P.Variant_Node :=
-                 Tree.Variants
-                   (Tree.Variant_Refs (E.First_Variant + K));
+               Ref_Index : constant Natural := E.First_Variant + K;
+            begin
+               if Ref_Index not in P.Variant_Index then
+                  Fluent.Errors.Report (Ctx.Errors, Parse_Error);
+                  Result := Make_None ("???");
+                  return;
+               end if;
+               declare
+                  Ref : constant Natural := Tree.Variant_Refs (Ref_Index);
+               begin
+                  if Ref not in P.Variant_Index then
+                     Fluent.Errors.Report (Ctx.Errors, Parse_Error);
+                     Result := Make_None ("???");
+                     return;
+                  end if;
+                  declare
+               V        : constant P.Variant_Node := Tree.Variants (Ref);
                Key      : constant String := Slice (Sources, V.Key);
                Key_Num  : Long_Float;
                Key_Prec : Natural;
@@ -1197,6 +1270,8 @@ is
                     (String (Scratch.Buf (1 .. Scratch.Len)));
                   return;
                end if;
+                  end;
+               end;
             end;
          end loop;
       end if;
@@ -1204,18 +1279,29 @@ is
       --  Default variant.
       for K in 0 .. E.Variant_Count - 1 loop
          declare
-            V : constant P.Variant_Node :=
-              Tree.Variants
-                (Tree.Variant_Refs (E.First_Variant + K));
+            Ref_Index : constant Natural := E.First_Variant + K;
          begin
-            if V.Is_Default then
-               Render_Elements
-                 (B, Tree, V.First_Element, V.Element_Count,
-                  Depth, Ctx, Args, Scratch);
-               Result := Make_Text
-                 (String (Scratch.Buf (1 .. Scratch.Len)));
-               return;
+            if Ref_Index not in P.Variant_Index then
+               exit;
             end if;
+            declare
+               Ref : constant Natural := Tree.Variant_Refs (Ref_Index);
+            begin
+               if Ref in P.Variant_Index then
+                  declare
+                     V : constant P.Variant_Node := Tree.Variants (Ref);
+                  begin
+                     if V.Is_Default then
+                        Render_Elements
+                          (B, Tree, V.First_Element, V.Element_Count,
+                           Depth, Ctx, Args, Scratch);
+                        Result := Make_Text
+                          (String (Scratch.Buf (1 .. Scratch.Len)));
+                        return;
+                     end if;
+                  end;
+               end if;
+            end;
          end;
       end loop;
 
