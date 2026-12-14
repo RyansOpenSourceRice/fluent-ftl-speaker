@@ -32,6 +32,39 @@ is
    function Plural_Of (Tag : Locale_Tag; N : Long_Long_Integer)
      return Plural_Category;
 
+   --  Same rule for a real value: the reference resolver selects on the
+   --  numeric value, so 1.0 is One under en-US and 1.5 is Other.
+   function Plural_Of_Number (Tag : Locale_Tag; N : Long_Float)
+     return Plural_Category;
+
    function Tags_Equal (A, B : Locale_Tag) return Boolean;
+
+   --  Number formatting seam (M2a: the en-US default; M2b adds the
+   --  option surface the upstream NUMBER tests exercise).
+   --  `Format_Number` writes ASCII bytes; Ok is False when the value or
+   --  the options are outside the range this pure-Ada implementation
+   --  can represent exactly (the caller reports that as a RangeError).
+   type Number_Options is record
+      Use_Grouping : Boolean := True;
+      Minimum_Fraction_Digits : Natural range 0 .. 15 := 0;
+      Maximum_Fraction_Digits : Natural range 0 .. 15 := 3;
+   end record;
+
+   function Default_Number_Options return Number_Options is
+     ((Use_Grouping => True,
+       Minimum_Fraction_Digits => 0,
+       Maximum_Fraction_Digits => 3));
+
+   procedure Format_Number
+     (Tag     : Locale_Tag;
+      Value   : Long_Float;
+      Options : Number_Options;
+      Into    : out String;
+      Length  : out Natural;
+      Ok      : out Boolean)
+     with Pre => Into'First = 1
+       and then Options.Minimum_Fraction_Digits
+         <= Options.Maximum_Fraction_Digits,
+          Post => Length <= Into'Length;
 
 end Fluent.Locale;

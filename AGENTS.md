@@ -1,4 +1,4 @@
-# AGENTS.md — fluent-translation-in-ada
+# AGENTS.md — fluent-ftl-speaker
 
 Per-project AI-guidance: the validated subset of Ryan's preferences that
 applies to this repo, plus how agents behave here. Design and contracts
@@ -11,7 +11,7 @@ live in `DESIGN.md` and `SPECIFICATION.md`; this file is behavior.
   (VSS boundary); do not "fix" that.
 - Alire + GPRbuild. Toolchain paths come from `alr printenv`; never
   hard-code them.
-- Zero build warnings. `test_m0` and `test_m1a` green. Docs sync in the
+- Zero build warnings. `./bin/test_all` (AUnit) green. Docs sync in the
   same change (SPEC, DESIGN, CHANGELOG, ROADMAP, README).
 
 ## Workflow
@@ -21,9 +21,10 @@ live in `DESIGN.md` and `SPECIFICATION.md`; this file is behavior.
   credentials here) and create or update the PR, then verify CI.
 - Verify by execution: build, prove, run tests. Do not claim green
   without running.
-- Fixture driver: `tests/generate_expectations.py` regenerates
-  `fixture_expectations.*` from upstream JSON; deferred fixtures carry
-  reasons and return in M1b.
+- Generated test data: `tests/generate_expectations.py` regenerates
+  `fixture_expectations.*` from upstream JSON, and
+  `tests/dump_expected.py --out-dir tests/expected` regenerates the
+  pattern dumps. Both outputs are generated; never hand-edit them.
 
 ## Boundaries
 

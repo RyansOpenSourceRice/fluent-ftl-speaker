@@ -1,16 +1,22 @@
 --  Copyright 2026 Ryan
 --  SPDX-License-Identifier: Apache-2.0
+--
+--  AUnit suite for the library. Built through the test-only Alire crate
+--  in this directory (tests/alire.toml), so AUnit is never a dependency
+--  of the published crate.
 
-with "../fluent_translation_in_ada.gpr";
+with "../fluent_ftl_speaker.gpr";
+with "aunit.gpr";
 
 project Tests is
    for Source_Dirs use ("src");
    for Object_Dir use "../obj/tests";
    for Exec_Dir use "../bin";
    for Create_Missing_Dirs use "True";
-   for Main use ("test_m0.adb", "test_m1a.adb", "test_m1b.adb");
+   for Main use ("test_all.adb");
 
    package Compiler is
-      for Default_Switches ("Ada") use ("-gnat2022", "-gnatW8", "-O2");
+      for Default_Switches ("Ada") use
+        ("-gnat2022", "-gnatW8", "-gnata", "-O2");
    end Compiler;
 end Tests;

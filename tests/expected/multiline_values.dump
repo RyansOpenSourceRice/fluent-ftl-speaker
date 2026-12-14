@@ -1,0 +1,61 @@
+entry message key01
+pattern ok
+  text A multiline value\ncontinued on the next line\n\nand also down here.
+entry message key02
+pattern ok
+  text A multiline value starting\non a new line.
+entry message key03
+pattern none
+attribute attr
+pattern ok
+  text A multiline attribute value\ncontinued on the next line\n\nand also down here.
+entry message key04
+pattern none
+attribute attr
+pattern ok
+  text A multiline attribute value\nstaring on a new line
+entry message key05
+pattern ok
+  text A multiline value with non-standard\n\n    indentation.
+entry message key06
+pattern ok
+  text A multiline value with 
+  placeable
+    expr string placeables
+  text \n
+  placeable
+    expr string at
+  text  the beginning and the end\n
+  placeable
+    expr string of lines
+  placeable
+    expr string .
+entry message key07
+pattern ok
+  placeable
+    expr string A multiline value
+  text  starting and ending 
+  placeable
+    expr string with a placeable
+entry message key08
+pattern ok
+  text Leading and trailing whitespace.
+entry message key09
+pattern ok
+  text zero\n   three\n  two\n one\nzero
+entry message key10
+pattern ok
+  text   two\nzero\n    four
+entry message key11
+pattern ok
+  text   two\nzero
+entry message key12
+pattern ok
+  placeable
+    expr string .
+  text \n    four
+entry message key13
+pattern ok
+  text     four\n
+  placeable
+    expr string .

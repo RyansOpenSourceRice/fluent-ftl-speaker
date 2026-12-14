@@ -1,0 +1,17 @@
+entry group-comment
+entry message bracket-inline
+pattern ok
+  text [Value]
+entry message dot-inline
+pattern ok
+  text .Value
+entry message star-inline
+pattern ok
+  text *Value
+entry group-comment
+entry junk
+junk-content bracket-newline =\n    [Value]\n
+entry junk
+junk-content dot-newline =\n    .Value\n
+entry junk
+junk-content star-newline =\n    *Value\n

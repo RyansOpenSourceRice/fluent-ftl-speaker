@@ -1,0 +1,35 @@
+entry message face-with-tears-of-joy
+pattern ok
+  text 😂
+entry message tetragram-for-centre
+pattern ok
+  text 𝌆
+entry message surrogates-in-text
+pattern ok
+  text \\uD83D\\uDE02
+entry message surrogates-in-string
+pattern ok
+  placeable
+    expr string \\uD83D\\uDE02
+entry message surrogates-in-adjacent-strings
+pattern ok
+  placeable
+    expr string \\uD83D
+  placeable
+    expr string \\uDE02
+entry message emoji-in-text
+pattern ok
+  text A face 😂 with tears of joy.
+entry message emoji-in-string
+pattern ok
+  placeable
+    expr string A face 😂 with tears of joy.
+entry comment
+entry junk
+junk-content err-😂 = Value\n\n
+entry comment
+entry junk
+junk-content err-invalid-expression = { 😂 }\n\n
+entry comment
+entry junk
+junk-content err-invalid-variant-key = { $sel ->\n    *[😂] Value\n}\n

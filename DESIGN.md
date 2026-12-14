@@ -1,4 +1,4 @@
-# DESIGN — fluent-translation-in-ada
+# DESIGN — fluent-ftl-speaker
 
 ## Choices
 
@@ -59,6 +59,44 @@
   invokes. `--no-inlining` was measured and rejected (48 unproved
   checks versus 6 at the time), consistent with the blow-up order in
   the proof-safety rules.
+- M2a proof posture (resolver): the representation states the facts
+  the prover would otherwise re-derive at every call site.
+  `Value` is a flat record instead of a variant: SPARK cannot prove
+  that assigning a value of another variant to an `out` parameter is
+  safe, so every producer (`Eval_Message`, `Eval_Term`, `Eval_Call`,
+  `Eval_Select`, `Eval_Expression`, `Eval_Variable`) produced
+  discriminant-check goals it could never discharge; the flat form also
+  has a smaller worst case (one bounded text buffer instead of two).
+  `Eval_Term`/`Eval_Call`/`Eval_Select` state the expression kind and
+  index they were called for, `Find`, `Find_Function`, `Find_Attribute`,
+  `Parse_Decimal`, `Unescape` and `Slice` state the postconditions
+  their callers index and size with, and the helpers that touch source
+  spans or tree ref pools (`Slice`, `Unescape`, `Copy_Name`,
+  `Render_Pattern_Span`, `Render_Elements`, the argument and variant
+  loops) test the range they need and fail closed (`Parse_Error`, an
+  empty slice, a zero-length name) on a state the parser cannot
+  produce. Counters with a cap (`Context.Placeables`, `Path_Len`) are
+  typed to it and tested before the increment; `Push`/`Pop` are total.
+  Two real fail-closed gaps closed with this: a diagnostic image longer
+  than `Max_Argument_Text` and a `\U` escape above `16#10FFFF#` used to
+  raise (the image truncates, the code point becomes U+FFFD).
+  `Function_Handler` is a procedure with an `out` result for the same
+  reason: SPARK's feasibility check on a function type cannot be
+  discharged when the result is a record with an array component (it
+  fails down to a 64-character buffer, while a bare-array result or a
+  scalar-only record is fine), and an `out` parameter has no such
+  obligation.
+  Measurement note: an unprovable check costs its full timeout and is
+  then retried, so ~70 unprovable checks made the unit look like a
+  multi-hour job (one CI run reached the 1.5 h mark before being
+  cancelled) while the provers themselves were fine.
+  Calibration (2026-12, resolver included): 2062 checks, 0 unproved,
+  `--steps=100000 --timeout=120 --no-loop-unrolling` under the 6 GiB
+  address-space cap; full run ≈16 min from a clean session, peak
+  prover-tree RSS 1.3 GiB, hardest successful check 27 267 steps
+  (about 3.7× headroom in the step budget). The budget is unchanged
+  from M1b: what changed is that every check became provable, not
+  that the prover got more room.
 - M1b dedent is a pre-scan, not a transform: each `Parse_Elements`
   pass first scans its span for the value's common indent (minimum
   leading-space count over the value's own non-blank lines — first
@@ -73,8 +111,9 @@
   sibling indented text is kept verbatim (`multiline_values`
   key12/key13), and a single-line fresh value strips its full indent.
   GNAT `Text_IO` transcoding (Latin-1 → UTF-8 under `-gnatW8`) is
-  avoided in test byte-dumps by writing through
-  `Text_Streams.Stream_IO` (`String'Write`, raw bytes).
+  avoided in test byte-dumps by building them with indexed `String`
+  assignment (raw bytes) and reading the expected files through
+  `Stream_IO`; nothing in the comparison path goes through `Text_IO`.
 - Entry-boundary rules that go beyond the EBNF text but match reference
   behavior (verified against upstream fixtures): a `{` line at column 0
   continues/starts a value (multi-line placeables); while brace depth is
@@ -82,8 +121,10 @@
   literals with `\` escapes do not affect depth and never span lines.
   Lines starting with `[` or `*` at depth 0 never continue a value
   (variants belong to selects, parsed in M1b). Invalid patterns still
-  produce entry-boundary mismatches versus the JSON fixtures; those
-  fixtures are deferred to M1b, where validation makes boundaries exact.
+  produce entry-boundary mismatches versus the JSON fixtures unless the
+  entry table is validated first, which `Validate_Resource` does; the
+  entry suite validates before comparing, so all 39 fixtures are
+  checked and none are skipped.
 - Single-`#` comment attachment happens only when the following
   message/term parses successfully; otherwise the group stays standalone
   and the entry attempt becomes Junk (matches fixtures).
@@ -92,6 +133,85 @@
   The overflow is structural — §29 mandates the files — so the reason is
   recorded here rather than worked around.
 
+## M2a resolver
+
+- Ownership: `Bundle` copies the resource at `Create` (source bytes plus
+  the M1a entry table). No aliasing between the caller's parse buffers
+  and the bundle, at the cost of a few hundred KiB per bundle; the
+  fixed capacities are the documented contract, and over-capacity input
+  fails closed with a status instead of truncating. Measured with
+  GNAT 16: one bundle is ≈390 KiB (64 KiB source plus 128 entries of
+  ≈2.5 KiB), so an eight-bundle `Fluent.Resource` chain is ≈3 MiB;
+  declare chains at library level.
+- Resolution is a straight port of the reference structure: patterns
+  render into a caller sink, expressions evaluate to text/number/none,
+  and referenced patterns are materialised into a scratch sink so a
+  select or a function argument can consume them as a value. Each
+  pattern render parses into a local tree, so a recursive frame holds
+  one tree (≈17 KiB) rather than a tree array; the depth guard bounds
+  the stack at ≈8 frames. This follows the M1b rule that a tree is
+  never a long-lived object and keeps the public API free of a
+  workspace parameter. Declare bundles at library level.
+- Cycles are tracked per *pattern span* rather than per entry, because
+  the value pattern and an attribute pattern of the same message are
+  distinct patterns in the reference; an attribute that references its
+  own message value is not a cycle.
+- Fatal conditions mirror the reference `RangeError`: more than 100
+  placeables or deeper than `Max_Depth` references abort the whole
+  format and return `{???}` with exactly one error. Cycles are not
+  fatal; they degrade the single reference to `{???}`.
+- Terms open a fresh parameter scope per reference and do not restore
+  the previous one, matching the reference `Scope.params` handling
+  (verified by the upstream nesting cases).
+- Number formatting is the en-US default shape only in M2a. The
+  reference formats through `Intl.NumberFormat`, which rounds the
+  decimal value with half-away-from-zero and trims trailing fraction
+  zeros; this implementation scales by 10^fractionDigits on
+  `Long_Float` with a literal scale (1, 10, 100, 1000), so the product
+  stays inside 64 bits for values up to 10^15. M2a therefore formats at
+  most three fraction digits, the Intl default; a literal that asks for
+  more precision is refused with `Ok = False` and the caller reports
+  `Invalid_Option`, instead of silently rounding. M2b replaces this
+  with a decimal formatter that carries the full option surface. `'Copy_Sign` is avoided because the Why3
+  translation lacks it (a prover crash, not a proof failure), so `-0`
+  formats as `0`. M2b widens the option surface.
+- Parser divergence: `@fluent/bundle@0.19.1` ships its own small parser,
+  which accepts a message attribute as a select selector; pinned
+  `fluent-syntax` (ours) rejects that with E0018. We follow the syntax
+  fixtures; the one affected upstream case is marked `rejected` in
+  `tests/parity/MATRIX.md`.
+
+- Packaging: `gnatprove` is declared in the root manifest so
+  `alr exec -- gnatprove` resolves in CI. It is a development tool, not
+  a runtime need; before 1.0 it moves to a prove-only manifest so
+  consumers do not install it. `aunit` is already confined to the test
+  crate.
+
+## Test harness
+
+- Suites live in a separate Alire crate (`tests/alire.toml`) pinned to
+  the parent with `[[pins]] fluent_ftl_speaker = { path = ".." }`. That
+  is the only way to keep AUnit (GPL-3.0-or-later WITH GCC-exception-3.1)
+  out of the published crate's dependency graph: `alr -n show --solve`
+  at the root must stay free of `aunit`. The test crate declares
+  `project-files = ["tests.gpr"]` so `alr --chdir=tests build` builds the
+  library as a dependency and the suite against it.
+- Three AUnit cases, split by the layer they check: `units` (former M0
+  driver), `entries` (former M1a driver, now parsing + validating all 39
+  fixtures), `patterns` (former M1b differential, now in-process). The
+  runner uses `Test_Runner_With_Status` and maps `Failure` to a non-zero
+  exit status; AUnit's default runner exits 0 on failed assertions, which
+  would make a red suite look green in CI.
+- Expected pattern dumps are committed as bytes under
+  `tests/expected/<fixture>.dump`, generated from the upstream JSON by
+  `tests/dump_expected.py --out-dir`. Files rather than generated Ada
+  constants because the dumps contain raw UTF-8 and control bytes;
+  literals would either transcode or need per-byte encoding. The
+  generator keeps its old stdout mode for ad-hoc diffs.
+- Fixture expectations are still generated Ada (`fixture_expectations.*`)
+  because they are pure identifiers and kinds; the deferral mechanism is
+  gone now that validation makes every fixture's entry boundary exact.
+
 ## CI shape (§29)
 
 - `pre-commit`: codespell + secret scan (Betterleaks `AikidoSec/betterleaks
@@ -99,7 +219,8 @@
   runs in CI on every push; it cannot run in this dev environment
   (sandboxed git cannot fetch hook repos), so CI is the enforcement point.
 - GitHub Actions `ci`: `pre-commit` gate, `build` (Alire), `prove`
-  (Silver level 2, checks-as-errors), `test` (M0 + M1a executables),
+  (Silver level 2, checks-as-errors), `test` (AUnit suite via the
+  test-only crate),
   `sast` (OpenGrep via `platform-sec/opengrep-action`). No schedules
   (shared-runner capacity); push + PR only. M0 CI never passed
   (wrong `setup-alire` tag, wrong OpenGrep action, missing Alire env in

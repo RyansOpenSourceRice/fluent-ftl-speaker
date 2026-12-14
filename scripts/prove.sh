@@ -35,7 +35,10 @@ case "$MODE" in
             --warnings=continue --timeout="$TIMEOUT" --steps="$STEPS")
       ;;
    clean)
-      ARGS=(--clean --mode=silver --level="$LEVEL" --checks-as-errors=on
+      #  gnatprove's own --clean removes the intermediates and exits, so
+      #  the session has to be dropped here before a full re-proof.
+      rm -rf "$ROOT/obj/prove/gnatprove"
+      ARGS=(--mode=silver --level="$LEVEL" --checks-as-errors=on
             --warnings=continue --timeout="$TIMEOUT" --steps="$STEPS")
       ;;
    flow)

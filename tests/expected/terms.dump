@@ -1,0 +1,37 @@
+entry term term01
+pattern ok
+  text Value
+attribute attr
+pattern ok
+  text Attribute
+entry term term02
+pattern ok
+  placeable
+    expr string 
+entry comment
+entry junk
+junk-content -term03 =\n    .attr = Attribute\n\n
+entry comment
+entry junk
+junk-content -term04 =                \n    .attr1 = Attribute 1\n\n
+entry comment
+entry junk
+junk-content -term05 =\n\n
+entry comment
+entry junk
+junk-content -term06 =                \n\n
+entry comment
+entry junk
+junk-content -term07\n\n
+entry term term08
+pattern ok
+  text Value
+attribute attr
+pattern ok
+  text Attribute
+entry term term09
+pattern ok
+  text Value
+attribute attr
+pattern ok
+  text Attribute

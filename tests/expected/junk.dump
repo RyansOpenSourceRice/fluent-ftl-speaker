@@ -1,0 +1,21 @@
+entry group-comment
+entry junk
+junk-content err01 = {1x}\n
+entry junk
+junk-content err02 = {2x}\n\n
+entry comment
+entry junk
+junk-content err03 = {1x\n2\n\n
+entry comment
+entry junk
+junk-content ą=Invalid identifier\nć=Another one\n\n
+entry comment
+entry junk
+junk-content err04 = {\n
+entry comment
+entry comment
+entry junk
+junk-content err04 = {\n
+entry comment
+entry junk
+junk-content }\n

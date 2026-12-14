@@ -1,0 +1,80 @@
+entry group-comment
+entry message text-backslash-one
+pattern ok
+  text Value with \\ a backslash
+entry message text-backslash-two
+pattern ok
+  text Value with \\\\ two backslashes
+entry message text-backslash-brace
+pattern ok
+  text Value with \\
+  placeable
+    expr message placeable
+entry message text-backslash-u
+pattern ok
+  text \\u0041
+entry message text-backslash-backslash-u
+pattern ok
+  text \\\\u0041
+entry group-comment
+entry message quote-in-string
+pattern ok
+  placeable
+    expr string \\"
+entry message backslash-in-string
+pattern ok
+  placeable
+    expr string \\\\
+entry comment
+entry junk
+junk-content mismatched-quote = {"\\\\""}\n
+entry comment
+entry junk
+junk-content unknown-escape = {"\\x"}\n
+entry comment
+entry junk
+junk-content invalid-multiline-literal = {"\n "}\n\n
+entry group-comment
+entry message string-unicode-4digits
+pattern ok
+  placeable
+    expr string \\u0041
+entry message escape-unicode-4digits
+pattern ok
+  placeable
+    expr string \\\\u0041
+entry message string-unicode-6digits
+pattern ok
+  placeable
+    expr string \\U01F602
+entry message escape-unicode-6digits
+pattern ok
+  placeable
+    expr string \\\\U01F602
+entry message string-too-many-4digits
+pattern ok
+  placeable
+    expr string \\u004100
+entry message string-too-many-6digits
+pattern ok
+  placeable
+    expr string \\U01F60200
+entry comment
+entry junk
+junk-content string-too-few-4digits = {"\\u41"}\n
+entry comment
+entry junk
+junk-content string-too-few-6digits = {"\\U1F602"}\n\n
+entry group-comment
+entry message brace-open
+pattern ok
+  text An opening 
+  placeable
+    expr string {
+  text  brace.
+entry message brace-close
+pattern ok
+  text A closing 
+  placeable
+    expr string }
+  text  brace.

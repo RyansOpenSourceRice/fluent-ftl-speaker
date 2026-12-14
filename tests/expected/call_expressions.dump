@@ -1,0 +1,261 @@
+entry group-comment
+entry message valid-func-name-01
+pattern ok
+  placeable
+    expr function FUN1
+      args 0
+entry message valid-func-name-02
+pattern ok
+  placeable
+    expr function FUN_FUN
+      args 0
+entry message valid-func-name-03
+pattern ok
+  placeable
+    expr function FUN-FUN
+      args 0
+entry comment
+entry junk
+junk-content invalid-func-name-01 = {0FUN()}\n
+entry comment
+entry junk
+junk-content invalid-func-name-02 = {fun()}\n
+entry comment
+entry junk
+junk-content invalid-func-name-03 = {Fun()}\n
+entry comment
+entry junk
+junk-content invalid-func-name-04 = {FUN?()}\n\n
+entry group-comment
+entry message positional-args
+pattern ok
+  placeable
+    expr function FUN
+      args 3
+        arg -
+          expr number 1
+        arg -
+          expr string a
+        arg -
+          expr message msg
+entry message named-args
+pattern ok
+  placeable
+    expr function FUN
+      args 2
+        arg x
+          expr number 1
+        arg y
+          expr string Y
+entry message dense-named-args
+pattern ok
+  placeable
+    expr function FUN
+      args 2
+        arg x
+          expr number 1
+        arg y
+          expr string Y
+entry message mixed-args
+pattern ok
+  placeable
+    expr function FUN
+      args 5
+        arg -
+          expr number 1
+        arg -
+          expr string a
+        arg -
+          expr message msg
+        arg x
+          expr number 1
+        arg y
+          expr string Y
+entry comment
+entry junk
+junk-content shuffled-args = {FUN(1, x: 1, "a", y: "Y", msg)}\n\n
+entry comment
+entry junk
+junk-content duplicate-named-args = {FUN(x: 1, x: "X")}\n\n\n
+entry group-comment
+entry message sparse-inline-call
+pattern ok
+  placeable
+    expr function FUN
+      args 3
+        arg -
+          expr string a
+        arg -
+          expr message msg
+        arg x
+          expr number 1
+entry message empty-inline-call
+pattern ok
+  placeable
+    expr function FUN
+      args 0
+entry message multiline-call
+pattern ok
+  placeable
+    expr function FUN
+      args 3
+        arg -
+          expr string a
+        arg -
+          expr message msg
+        arg x
+          expr number 1
+entry message sparse-multiline-call
+pattern ok
+  placeable
+    expr function FUN
+      args 3
+        arg -
+          expr string a
+        arg -
+          expr message msg
+        arg x
+          expr number 1
+entry message empty-multiline-call
+pattern ok
+  placeable
+    expr function FUN
+      args 0
+entry message unindented-arg-number
+pattern ok
+  placeable
+    expr function FUN
+      args 1
+        arg -
+          expr number 1
+entry message unindented-arg-string
+pattern ok
+  placeable
+    expr function FUN
+      args 1
+        arg -
+          expr string a
+entry message unindented-arg-msg-ref
+pattern ok
+  placeable
+    expr function FUN
+      args 1
+        arg -
+          expr message msg
+entry message unindented-arg-term-ref
+pattern ok
+  placeable
+    expr function FUN
+      args 1
+        arg -
+          expr term msg
+entry message unindented-arg-var-ref
+pattern ok
+  placeable
+    expr function FUN
+      args 1
+        arg -
+          expr variable var
+entry message unindented-arg-call
+pattern ok
+  placeable
+    expr function FUN
+      args 1
+        arg -
+          expr function OTHER
+            args 0
+entry message unindented-named-arg
+pattern ok
+  placeable
+    expr function FUN
+      args 1
+        arg x
+          expr number 1
+entry message unindented-closing-paren
+pattern ok
+  placeable
+    expr function FUN
+      args 1
+        arg -
+          expr message x
+entry group-comment
+entry message one-argument
+pattern ok
+  placeable
+    expr function FUN
+      args 1
+        arg -
+          expr number 1
+entry message many-arguments
+pattern ok
+  placeable
+    expr function FUN
+      args 3
+        arg -
+          expr number 1
+        arg -
+          expr number 2
+        arg -
+          expr number 3
+entry message inline-sparse-args
+pattern ok
+  placeable
+    expr function FUN
+      args 3
+        arg -
+          expr number 1
+        arg -
+          expr number 2
+        arg -
+          expr number 3
+entry message multiline-args
+pattern ok
+  placeable
+    expr function FUN
+      args 2
+        arg -
+          expr number 1
+        arg -
+          expr number 2
+entry message multiline-sparse-args
+pattern ok
+  placeable
+    expr function FUN
+      args 2
+        arg -
+          expr number 1
+        arg -
+          expr number 2
+entry group-comment
+entry junk
+junk-content one-argument = {FUN(1,,)}\n
+entry junk
+junk-content missing-arg = {FUN(,)}\n
+entry junk
+junk-content missing-sparse-arg = {FUN(   ,   )}\n\n\n
+entry group-comment
+entry message sparse-named-arg
+pattern ok
+  placeable
+    expr function FUN
+      args 3
+        arg x
+          expr number 1
+        arg y
+          expr number 2
+        arg z
+          expr number 3
+entry message unindented-colon
+pattern ok
+  placeable
+    expr function FUN
+      args 1
+        arg x
+          expr number 1
+entry message unindented-value
+pattern ok
+  placeable
+    expr function FUN
+      args 1
+        arg x
+          expr number 1

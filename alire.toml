@@ -1,10 +1,10 @@
-name = "fluent_translation_in_ada"
+name = "fluent_ftl_speaker"
 description = "Project Fluent translation library in Ada"
-version = "0.1.0"
+version = "0.2.0"
 tags = ["i18n", "l10n", "fluent", "ftl", "localization", "spark"]
 licenses = "Apache-2.0"
-website = "https://github.com/RyansOpenSourceRice/fluent-translation-in-ada"
-project-files = ["fluent_translation_in_ada.gpr"]
+website = "https://github.com/RyansOpenSourceRice/fluent-ftl-speaker"
+project-files = ["fluent_ftl_speaker.gpr"]
 
 authors = ["Ryan"]
 maintainers = ["Ryan <ryan@example.com>"]

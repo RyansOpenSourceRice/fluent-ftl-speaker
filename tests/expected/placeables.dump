@@ -1,0 +1,27 @@
+entry message nested-placeable
+pattern ok
+  placeable
+    expr nested
+      expr nested
+        expr number 1
+entry message padded-placeable
+pattern ok
+  placeable
+    expr number 1
+entry message sparse-placeable
+pattern ok
+  placeable
+    expr nested
+      expr number 1
+entry comment
+entry junk
+junk-content unmatched-open1 = { 1\n\n
+entry comment
+entry junk
+junk-content unmatched-open2 = {{ 1 }\n\n
+entry comment
+entry junk
+junk-content unmatched-close1 = 1 }\n\n
+entry comment
+entry junk
+junk-content unmatched-close2 = { 1 }}\n

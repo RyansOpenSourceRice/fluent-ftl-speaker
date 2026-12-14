@@ -1,0 +1,25 @@
+entry comment
+entry resource-comment
+entry term brand-name
+pattern ok
+  text Aurora
+entry group-comment
+entry message key01
+pattern none
+attribute attr
+pattern ok
+  text Attribute
+entry junk
+junk-content ą=Invalid identifier\nć=Another one\n\n
+entry message key02
+pattern ok
+  text Value
+entry comment
+entry junk
+junk-content     .attr = Dangling attribute\n\n
+entry message key03
+pattern ok
+  text Value 03
+entry message key04
+pattern ok
+  text Value 04

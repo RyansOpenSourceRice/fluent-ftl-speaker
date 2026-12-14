@@ -729,9 +729,10 @@ package body Fluent.Pattern with SPARK_Mode => On is
             when Message_Reference =>
                return False;
             when Term_Reference =>
-               return E.Has_Term_Attribute
-                 and then
-                   (not E.Has_Arguments or else E.Argument_Count = 0);
+               --  fluent-syntax allows an attributed term (with or
+               --  without a call) as a selector; the fixture
+               --  `term-attr-callee-selector` is valid and covered.
+               return E.Has_Term_Attribute;
             when Nested_Placeable | Select_Expression =>
                return False;
          end case;

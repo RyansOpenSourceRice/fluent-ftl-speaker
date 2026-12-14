@@ -4,8 +4,6 @@ with Fluent.Syntax;
 package Fixture_Expectations is
    function Fixture_Count return Natural;
    function Fixture_Name (I : Positive) return String;
-   function Fixture_Active (I : Positive) return Boolean;
-   function Fixture_Reason (I : Positive) return String;
    function Fixture_Length (I : Positive) return Natural;
    function Fixture_Kind (I, K : Positive) return Fluent.Syntax.Entry_Kind;
    function Fixture_Id (I, K : Positive) return String;

@@ -1,0 +1,15 @@
+entry resource-comment
+entry group-comment
+entry junk
+junk-content message-variant-list =\n    {\n       *[key] Value\n    }\n\n
+entry junk
+junk-content -term-variant-list =\n    {\n       *[key] Value\n    }\n\n\n
+entry group-comment
+entry junk
+junk-content message-variant-expression-placeable = {msg[case]}\n
+entry junk
+junk-content message-variant-expression-selector = {msg[case] ->\n   *[key] Value\n}\n\n
+entry junk
+junk-content term-variant-expression-placeable = {-term[case]}\n
+entry junk
+junk-content term-variant-expression-selector = {-term[case] ->\n   *[key] Value\n}\n

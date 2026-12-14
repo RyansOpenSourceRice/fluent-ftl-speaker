@@ -1,0 +1,14 @@
+entry message key01
+pattern ok
+  text \tValue 01
+entry comment
+entry junk
+junk-content key02\t= Value 02\n\n
+entry comment
+entry junk
+junk-content key03 =\n\tThis line isn't properly indented.\n\n
+entry message key04
+pattern ok
+  text This line is indented by 4 spaces,
+entry junk
+junk-content \twhereas this line by 1 tab.\n
