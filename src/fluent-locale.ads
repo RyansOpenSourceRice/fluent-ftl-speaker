@@ -39,19 +39,34 @@ is
 
    function Tags_Equal (A, B : Locale_Tag) return Boolean;
 
-   --  Number formatting seam (M2a: the en-US default; M2b adds the
-   --  option surface the upstream NUMBER tests exercise).
-   --  `Format_Number` writes ASCII bytes; Ok is False when the value or
-   --  the options are outside the range this pure-Ada implementation
-   --  can represent exactly (the caller reports that as a RangeError).
+   --  Number formatting (M2b: the ECMA-402 decimal subset).
+   --
+   --  `Format_Number` writes ASCII bytes: a sign, grouped integer
+   --  digits, a locale decimal separator, and fraction digits rounded
+   --  half away from zero (the Intl default) and padded to at least
+   --  `Minimum_Fraction_Digits`. `Ok` is False when the value is not
+   --  finite or is outside the range this pure-Ada formatter represents
+   --  (the caller reports that as a RangeError); `Length` is then 0.
+   --
+   --  Significant digits, currency and unit styles are deliberately not
+   --  modelled here: in the reference they belong to the caller-side
+   --  `Intl.NumberFormat` option bag, not to the FTL `NUMBER()` surface
+   --  (whose allowed list the formatter does not see). They remain a
+   --  host-text concern; see SPECIFICATION.md.
+   Max_Fraction_Digits : constant := 18;
+   Max_Integer_Digits  : constant := 21;
+
    type Number_Options is record
       Use_Grouping : Boolean := True;
-      Minimum_Fraction_Digits : Natural range 0 .. 15 := 0;
-      Maximum_Fraction_Digits : Natural range 0 .. 15 := 3;
+      --  At least one integer digit; Intl allows 1 .. 21.
+      Minimum_Integer_Digits : Natural range 0 .. Max_Integer_Digits := 1;
+      Minimum_Fraction_Digits : Natural range 0 .. Max_Fraction_Digits := 0;
+      Maximum_Fraction_Digits : Natural range 0 .. Max_Fraction_Digits := 3;
    end record;
 
    function Default_Number_Options return Number_Options is
      ((Use_Grouping => True,
+       Minimum_Integer_Digits => 1,
        Minimum_Fraction_Digits => 0,
        Maximum_Fraction_Digits => 3));
 

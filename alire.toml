@@ -1,6 +1,6 @@
 name = "fluent_ftl_speaker"
 description = "Project Fluent translation library in Ada"
-version = "0.2.0"
+version = "0.3.0"
 tags = ["i18n", "l10n", "fluent", "ftl", "localization", "spark"]
 licenses = "Apache-2.0"
 website = "https://github.com/RyansOpenSourceRice/fluent-ftl-speaker"

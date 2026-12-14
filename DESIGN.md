@@ -163,23 +163,65 @@
 - Terms open a fresh parameter scope per reference and do not restore
   the previous one, matching the reference `Scope.params` handling
   (verified by the upstream nesting cases).
-- Number formatting is the en-US default shape only in M2a. The
-  reference formats through `Intl.NumberFormat`, which rounds the
-  decimal value with half-away-from-zero and trims trailing fraction
-  zeros; this implementation scales by 10^fractionDigits on
-  `Long_Float` with a literal scale (1, 10, 100, 1000), so the product
-  stays inside 64 bits for values up to 10^15. M2a therefore formats at
-  most three fraction digits, the Intl default; a literal that asks for
-  more precision is refused with `Ok = False` and the caller reports
-  `Invalid_Option`, instead of silently rounding. M2b replaces this
-  with a decimal formatter that carries the full option surface. `'Copy_Sign` is avoided because the Why3
-  translation lacks it (a prover crash, not a proof failure), so `-0`
-  formats as `0`. M2b widens the option surface.
+- Number formatting pivoted in M2b. The M2a formatter scaled the whole
+  value by a literal 10^3 and refused more than three fraction digits;
+  M2b's split-first formatter is described in the next section. The
+  en-US shape is unchanged: grouping, half-away-from-zero, trailing
+  zeros trimmed, `-0` as `0` (`'Copy_Sign` is avoided because the Why3
+  translation lacks it — a prover crash, not a proof failure).
 - Parser divergence: `@fluent/bundle@0.19.1` ships its own small parser,
   which accepts a message attribute as a select selector; pinned
   `fluent-syntax` (ours) rejects that with E0018. We follow the syntax
   fixtures; the one affected upstream case is marked `rejected` in
   `tests/parity/MATRIX.md`.
+
+## M2b number formatting
+
+- The formatter splits the magnitude into an integer part and a
+  fraction in [0, 1), rounds the fraction once at the requested scale
+  (10^maxFractionDigits, up to 10^18), then emits integer digits with
+  grouping/minimum padding and fraction digits with trailing-zero
+  trimming. Splitting before scaling is what keeps the product inside
+  64 bits at 18 digits; the M2a code scaled the whole value and was
+  therefore limited to three.
+- `Value` carries the option bag rather than the formatter taking a
+  call-site record: a literal's precision, a caller's `Make_Number`
+  options, and a `NUMBER()` call's named options all have to survive
+  until the value is emitted, possibly through a term or a select.
+  `Max_Fraction_Set` reproduces Intl's rule that an explicit maximum
+  wins while an implicit one is `max(minimum, 3)`. `Options_Ok`
+  reproduces the reference's late `RangeError`: an unusable option is a
+  property of the value, reported when the value is formatted, and the
+  raw no-grouping fallback is `String(value)`.
+- Only the reference's `NUMBER_ALLOWED` names are read. `style`,
+  `currency`, `currencyDisplay`, `unitDisplay`, and the
+  significant-digit options are forwarded to `Intl` there but have no
+  decimal counterpart here; they are ignored rather than refused, so a
+  translation that passes one still formats its number. A date or
+  datetime argument is an epoch-millisecond number in the Ada API.
+- Precision model: the formatter rounds the binary double, while V8's
+  `Intl.NumberFormat` rounds the shortest round-trip decimal. The
+  parity cases agree (their values are exactly representable at the
+  asserted precision). The difference is visible for a value whose
+  shortest decimal departs from the binary expansion near the requested
+  digit, e.g. `1.005` at two digits (`1.01` in Intl, `1.00` here) or
+  `999999999999999.9` (`.9` in Intl, `.875` here). The invalid-option
+  fallback uses the same formatter with no grouping and an 18-digit
+  maximum, so it matches `String(value)` for the integer cases the
+  reference tests and for exactly representable decimals, but not for
+  every double whose shortest decimal is shorter than 18 digits. A
+  shortest-decimal converter is a larger, proof-hostile algorithm; the
+  limitation is recorded in SPECIFICATION/CHANGELOG rather than
+  hidden.
+- Proof: the float-to-integer conversions are isolated in
+  `Truncate_To_Integer`, `Rounded_Scale`, and `Power_Of_Ten`, each with
+  a bound postcondition, so `Format_Number` itself has no float/int VC
+  that must re-derive 10^18 arithmetic. `Format_Number` proves with 57
+  checks at the calibrated budget; the three helpers add 13, 18, and 20.
+  Calibration (0.3.0, NUMBER surface included): 2107 checks, 0 unproved
+  at the unchanged M2a budget (`--steps=100000 --timeout=120
+  --no-loop-unrolling`, 6 GiB cap), peak prover-tree RSS 1.24 GiB,
+  hardest successful check 21 005 steps.
 
 - Packaging: `gnatprove` is declared in the root manifest so
   `alr exec -- gnatprove` resolves in CI. It is a development tool, not

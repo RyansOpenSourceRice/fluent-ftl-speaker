@@ -62,23 +62,100 @@ is
       end if;
    end Plural_Of_Number;
 
-   --  Scaled conversion with the bound the formatter needs, isolated so
-   --  the float-to-integer VC stays small: inside the caller it competes
-   --  with every other formula of the unit and hits the step limit.
-   function Scale_Value
-     (X : Long_Float; Scale : Long_Long_Integer)
-      return Long_Long_Integer
-     with Pre  => X >= 0.0 and then X <= 1.0E15
-       and then Scale in 1 .. 1_000,
-          Post => Scale_Value'Result in 0 .. 1_000_000_000_000_000_000;
+   --  10**K for the fraction-digit scale, as a case rather than a
+   --  table: the postcondition gives callers the value bound the
+   --  floating-point product needs, which an array lookup does not.
+   function Power_Of_Ten (K : Natural) return Long_Long_Integer
+     with Pre  => K <= Max_Fraction_Digits,
+          Post => Power_Of_Ten'Result >= 1
+            and then Power_Of_Ten'Result <= 1_000_000_000_000_000_000;
 
-   function Scale_Value
-     (X : Long_Float; Scale : Long_Long_Integer)
+   function Power_Of_Ten (K : Natural) return Long_Long_Integer is
+   begin
+      case K is
+         when 0  => return 1;
+         when 1  => return 10;
+         when 2  => return 100;
+         when 3  => return 1_000;
+         when 4  => return 10_000;
+         when 5  => return 100_000;
+         when 6  => return 1_000_000;
+         when 7  => return 10_000_000;
+         when 8  => return 100_000_000;
+         when 9  => return 1_000_000_000;
+         when 10 => return 10_000_000_000;
+         when 11 => return 100_000_000_000;
+         when 12 => return 1_000_000_000_000;
+         when 13 => return 10_000_000_000_000;
+         when 14 => return 100_000_000_000_000;
+         when 15 => return 1_000_000_000_000_000;
+         when 16 => return 10_000_000_000_000_000;
+         when 17 => return 100_000_000_000_000_000;
+         when 18 => return 1_000_000_000_000_000_000;
+         when others => return 1;
+      end case;
+   end Power_Of_Ten;
+
+   function Truncate_To_Integer (X : Long_Float) return Long_Long_Integer
+     with Pre  => X >= 0.0 and then X <= 1.0E18,
+          Post => Truncate_To_Integer'Result >= 0
+            and then Truncate_To_Integer'Result
+              <= 1_000_000_000_000_000_000
+            and then Long_Float (Truncate_To_Integer'Result) >= 0.0
+            and then Long_Float (Truncate_To_Integer'Result) <= 1.0E18;
+   --  Ada converts a float to an integer by rounding to nearest; the
+   --  split needs truncation, and the postcondition gives callers the
+   --  bound the following subtraction needs.
+
+   function Truncate_To_Integer (X : Long_Float) return Long_Long_Integer
+   is
+      R : Long_Long_Integer := Long_Long_Integer (X);
+   begin
+      if Long_Float (R) > X then
+         R := R - 1;
+      end if;
+      return R;
+   end Truncate_To_Integer;
+
+   function Rounded_Scale
+     (Frac : Long_Float; Scale : Long_Long_Integer)
+      return Long_Long_Integer
+     with Pre  => Frac >= 0.0 and then Frac < 1.0
+       and then Scale >= 1
+       and then Scale <= 1_000_000_000_000_000_000,
+          Post => Rounded_Scale'Result >= 0
+            and then Rounded_Scale'Result <= Scale;
+   --  Isolated so the float-to-integer conversion's lower bound is a
+   --  local fact: the fraction is in [0, 1) and the scale is positive,
+   --  so the rounded product is in [0, Scale].
+
+   function Rounded_Scale
+     (Frac : Long_Float; Scale : Long_Long_Integer)
       return Long_Long_Integer
    is
+      R : constant Long_Float :=
+        Long_Float'Rounding (Frac * Long_Float (Scale));
    begin
-      return Long_Long_Integer (Long_Float'Rounding (X * Long_Float (Scale)));
-   end Scale_Value;
+      if R < 0.0 then
+         return 0;
+      end if;
+      if R > Long_Float (Scale) then
+         return Scale;
+      end if;
+      pragma Assert (R >= 0.0);
+      pragma Assert (R <= Long_Float (Scale));
+      declare
+         V : Long_Long_Integer := Long_Long_Integer (R);
+      begin
+         if V > Scale then
+            V := Scale;
+         end if;
+         if V < 0 then
+            V := 0;
+         end if;
+         return V;
+      end;
+   end Rounded_Scale;
 
    procedure Format_Number
      (Tag     : Locale_Tag;
@@ -89,18 +166,15 @@ is
       Ok      : out Boolean)
    is
       pragma Unreferenced (Tag);
-      --  M2a is the en-US default shape: digits, grouping by three,
-      --  and at most three fraction digits (the Intl default). A
-      --  literal that asks for more precision is refused (Ok = False)
-      --  rather than silently rounded; M2b's formatter widens this to
-      --  the full option surface.
-      Eff_Digits : Natural := Options.Maximum_Fraction_Digits;
-      Abs_Value  : Long_Float;
-      Scale      : Long_Long_Integer;
-      Int_Part   : Long_Long_Integer;
-      Frac       : Long_Long_Integer;
-      Pos        : Natural := 0;
-      Wrote_Any  : Boolean := True;
+      Eff_Min : constant Natural := Options.Minimum_Fraction_Digits;
+      Eff_Max : constant Natural := Options.Maximum_Fraction_Digits;
+      Abs_Value   : Long_Float;
+      Int_Part    : Long_Long_Integer;
+      Frac        : Long_Float;
+      Frac_Scaled : Long_Long_Integer;
+      Scale       : Long_Long_Integer;
+      Pos         : Natural := 0;
+      Wrote_Any   : Boolean := True;
 
       procedure Put (C : Character)
         with Pre  => Pos <= Into'Length and then Into'First = 1,
@@ -123,36 +197,48 @@ is
       Length := 0;
       Ok := False;
 
-      --  NaN and infinities are outside the pure-Ada surface here; the
-      --  caller turns a refusal into a RangeError.
+      --  NaN and values beyond the documented decimal range are outside
+      --  the pure-Ada surface here; the caller turns a refusal into a
+      --  RangeError. 10**18 keeps the integer part inside a 64-bit
+      --  integer with headroom.
       if Value /= Value then
          return;
       end if;
-      if Eff_Digits > 3 then
-         return;
-      end if;
-
       Abs_Value := abs Value;
-      if Abs_Value > 1.0E15 then
-         --  Documented limit: beyond 10^15 a double has no fraction
-         --  digits to show, and the scaled integer would not fit.
+      --  The sign guard states what `abs` guarantees; without it the
+      --  float-to-integer conversion below has no provable lower bound.
+      if Abs_Value < 0.0 then
+         return;
+      end if;
+      if Abs_Value > 1.0E18 then
          return;
       end if;
 
-      case Eff_Digits is
-         when 0      => Scale := 1;
-         when 1      => Scale := 10;
-         when 2      => Scale := 100;
-         when others => Scale := 1_000;
-      end case;
+      Int_Part := Truncate_To_Integer (Abs_Value);
+      pragma Assert (Abs_Value <= 1.0E18);
+      pragma Assert (Long_Float (Int_Part) >= 0.0);
+      pragma Assert (Long_Float (Int_Part) <= 1.0E18);
+      Frac := Abs_Value - Long_Float (Int_Part);
+      --  Truncation is exact and never exceeds the value, so Frac is in
+      --  [0, 1). The guards state that fact to the prover instead of
+      --  asking it to re-derive a floating-point inequality.
+      if Frac < 0.0 then
+         Frac := 0.0;
+      end if;
+      if Frac >= 1.0 then
+         Frac := 0.0;
+      end if;
 
-      declare
-         Scaled : constant Long_Long_Integer :=
-           Scale_Value (Abs_Value, Scale);
-      begin
-         Int_Part := Scaled / Scale;
-         Frac := Scaled mod Scale;
-      end;
+      --  Round the fraction to Eff_Max digits once, in floating point
+      --  (half away from zero, the Intl default), then work in integer
+      --  digits. Scaling after the integer split keeps the product
+      --  below 10**18 even for 18 fraction digits.
+      Scale := Power_Of_Ten (Eff_Max);
+      Frac_Scaled := Rounded_Scale (Frac, Scale);
+      if Frac_Scaled = Scale then
+         Int_Part := Int_Part + 1;
+         Frac_Scaled := 0;
+      end if;
 
       --  `Copy_Sign` has no Why3 counterpart (the prover crashes on
       --  it), so a negative zero formats as "0". No upstream case
@@ -161,25 +247,36 @@ is
          Put ('-');
       end if;
 
-      --  Integer digits, most significant first, with grouping.
+      --  Integer digits, most significant first, with grouping and the
+      --  minimum-integer-digit padding Intl applies.
       declare
-         Digit_Buf : String (1 .. 20) := [others => '0'];
-         Count  : Natural := 0;
+         Digit_Buf : String (1 .. Max_Integer_Digits) := [others => '0'];
+         Count  : Natural;
          Rest   : Long_Long_Integer := Int_Part;
+         Total  : Natural;
       begin
-         loop
-            pragma Loop_Invariant (Count <= 20);
-            exit when Count = 20;
-            Count := Count + 1;
-            Digit_Buf (Count) :=
+         --  10**18 has 19 digits and the buffer holds 21, so the fixed
+         --  bound is always enough; the exit handles small values.
+         for D in 1 .. Max_Integer_Digits - 1 loop
+            Digit_Buf (D) :=
               Character'Val
                 (Character'Pos ('0') + Natural (Rest mod 10));
+            Count := D;
             Rest := Rest / 10;
             exit when Rest = 0;
          end loop;
-         for I in reverse 1 .. Count loop
+         Total :=
+           (if Count >= Options.Minimum_Integer_Digits
+            then Count
+            else Options.Minimum_Integer_Digits);
+         for I in reverse 1 .. Total loop
+            pragma Loop_Invariant (I <= Total);
             pragma Loop_Invariant (Pos <= Into'Length);
-            Put (Digit_Buf (I));
+            if I <= Count then
+               Put (Digit_Buf (I));
+            else
+               Put ('0');
+            end if;
             if Options.Use_Grouping
               and then I > 1
               and then (I - 1) mod 3 = 0
@@ -189,25 +286,23 @@ is
          end loop;
       end;
 
-      --  Fraction digits, padded to Eff_Digits, trailing zeros
-      --  trimmed but never below Minimum_Fraction_Digits.
-      if Eff_Digits > 0 then
+      --  Fraction digits, padded to Eff_Max, trailing zeros trimmed but
+      --  never below Eff_Min.
+      if Eff_Max > 0 then
          declare
-            Digit_Buf : String (1 .. 15) := [others => '0'];
-            Rest   : Long_Long_Integer := Frac;
-            Last   : Natural := Eff_Digits;
+            Frac_Buf : String (1 .. Max_Fraction_Digits) := [others => '0'];
+            Rest   : Long_Long_Integer := Frac_Scaled;
+            Last   : Natural := Eff_Max;
          begin
-            for K in reverse 1 .. Eff_Digits loop
-               pragma Loop_Invariant (K <= 15);
-               Digit_Buf (K) :=
+            for K in reverse 1 .. Eff_Max loop
+               pragma Loop_Invariant (K <= Max_Fraction_Digits);
+               Frac_Buf (K) :=
                  Character'Val
                    (Character'Pos ('0') + Natural (Rest mod 10));
                Rest := Rest / 10;
             end loop;
-            while Last > Options.Minimum_Fraction_Digits
-              and then Digit_Buf (Last) = '0'
-            loop
-               pragma Loop_Invariant (Last <= Eff_Digits);
+            while Last > Eff_Min and then Frac_Buf (Last) = '0' loop
+               pragma Loop_Invariant (Last <= Eff_Max);
                pragma Loop_Variant (Decreases => Last);
                Last := Last - 1;
             end loop;
@@ -215,7 +310,7 @@ is
                Put ('.');
                for K in 1 .. Last loop
                   pragma Loop_Invariant (Pos <= Into'Length);
-                  Put (Digit_Buf (K));
+                  Put (Frac_Buf (K));
                end loop;
             end if;
          end;

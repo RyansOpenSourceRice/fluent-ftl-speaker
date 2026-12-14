@@ -9,9 +9,9 @@ Ada (no ICU4C/host FFI). SPARK Silver throughout except `Fluent.Unicode`.
 Upstream conformance: `https://github.com/projectfluent/fluent`
 (`spec/fluent.ebnf`, `test/fixtures/*.ftl` + `*.json`).
 
-## 1. Public API (M0–M2a contracts)
+## 1. Public API (M0–M2b contracts)
 
-- `Fluent` — version constants (`Version_Major/Minor/Patch` = 0.2.0).
+- `Fluent` — version constants (`Version_Major/Minor/Patch` = 0.3.0).
 - `Fluent.Errors` — `Error_Kind` (`None`, `Unknown_Message`,
   `Unknown_Attribute`, `Unknown_Term`, `Unknown_Function`,
   `Unknown_Variable`, `Missing_Value`, `Unsupported_Type`,
@@ -53,25 +53,34 @@ Upstream conformance: `https://github.com/projectfluent/fluent`
   `Plural_Category` (Zero/One/Two/Few/Many/Other); `Plural_Of(Tag, N)`
   (English-only `One` iff `N = ±1` else `Other`); `Plural_Of_Number`
   (same rule for a real value: `1.0` is One, `1.5` is Other);
-  `Tags_Equal`. `Number_Options` (grouping, min/max fraction digits,
-  each 0 .. 15) and `Format_Number(Tag, Value, Options, Into, Length,
-  Ok)`: en-US shape (grouping every three digits, half-away-from-zero
-  rounding, trailing zeros trimmed to the minimum, `-0` keeps its
-  sign, `NaN`/`Infinity` refused). M2a formats at most three fraction
-  digits (the `Intl.NumberFormat` default); a request for more
-  precision is refused (`Ok` False) rather than silently rounded, and
-  M2b widens the formatter. `Ok` is also False for values outside the
-  representable range.
-- `Fluent.Bundle` (M2a) — fixed capacities (`Max_Source = 65_536`,
+  `Tags_Equal`. `Number_Options` (grouping, minimum integer digits,
+  minimum/maximum fraction digits; fraction fields 0 .. 18,
+  `Max_Fraction_Digits = 18`, `Max_Integer_Digits = 21`) and
+  `Format_Number(Tag, Value, Options, Into, Length, Ok)`: en-US shape
+  (grouping every three digits, half-away-from-zero rounding, trailing
+  zeros trimmed to the minimum, `-0` formats as `0`,
+  `NaN`/`Infinity` refused). The formatter writes up to 18 fraction
+  digits and magnitudes up to 10^18; beyond that `Ok` is False. It
+  rounds the binary double, while `Intl.NumberFormat` rounds the
+  value's shortest decimal representation: the parity cases agree, but
+  a value whose shortest decimal differs from its binary expansion
+  near the requested digit (for example `1.005` at two digits, or
+  `999999999999999.9`) can differ. That is a documented precision
+  limit, not a silent truncation.
+- `Fluent.Bundle` (M2b) — fixed capacities (`Max_Source = 65_536`,
   `Max_Entries = 128`, `Max_Arguments = 32`, `Max_Argument_Text = 4_096`,
   `Max_Output = 4_096`, `Max_Depth = 8`, `Max_Functions = 8`,
   `Max_Call_Arguments = 4`). `Value` is a flat record: `Kind`, a
-  bounded `Text`/`Len` image, `Number` with `Min_Fraction` literal
-  precision. Text values render `Text (1 .. Len)`; none values (the
-  reference resolver's "no correct value") render the same field inside
-  braces as the fallback, e.g. `{$name}`. The flat form is deliberate:
-  a variant cannot be reassigned through an `out` parameter in SPARK,
-  and one shared text buffer is a smaller worst case than two.
+  bounded `Text`/`Len` image, `Number`, and the number options
+  (`Min_Fraction`, `Max_Fraction`/`Max_Fraction_Set`, `Use_Grouping`,
+  `Min_Integer`, `Options_Ok`). A literal's `Min_Fraction` is its
+  precision; `Max_Fraction_Set` distinguishes an explicit maximum from
+  the `Intl` default `max(minimum, 3)`. Text values render
+  `Text (1 .. Len)`; none values (the reference resolver's "no correct
+  value") render the same field inside braces as the fallback, e.g.
+  `{$name}`. The flat form is deliberate: a variant cannot be
+  reassigned through an `out` parameter in SPARK, and one shared text
+  buffer is a smaller worst case than two.
   `Argument` / `Argument_Array` are the caller's `$name` bindings. `Bundle` owns a copy of the source and the entry table
   (`Source`, `Source_Len`, `Entries`, `Count`), the locale tag, the
   function registry, the isolation switch, and an optional text
@@ -157,11 +166,16 @@ Upstream conformance: `https://github.com/projectfluent/fluent`
   a number selector matches numeric keys by value and identifier keys
   by the locale's plural category; otherwise the `*` variant wins;
   with no `*`, `Invalid_Option` and `{???}`.
-- Number formatting (M2a): number literals keep their literal
+- Number formatting (M2b): number literals keep their literal
   precision as minimum fraction digits, and the default maximum is
   three (raised to the minimum when it is larger); variables use the
-  caller's precision and the same default. The en-US shape is
-  grouping, half-away-from-zero rounding, and trailing-zero trimming.
+  caller's precision and the same default. `NUMBER()` merges
+  `minimumFractionDigits`, `maximumFractionDigits`,
+  `minimumIntegerDigits`, and `useGrouping` over the argument's
+  options; an unusable value reports `Invalid_Option` and the number
+  renders raw (no grouping, no padding), the reference's
+  `String(value)` fallback. The en-US shape is grouping,
+  half-away-from-zero rounding, and trailing-zero trimming.
 - Parser scope (M2a): selection is judged by the pinned
   `fluent-syntax` fixtures. The upstream bundle's own parser is laxer
   (it accepts a message attribute as a selector, E0018 in
@@ -185,9 +199,14 @@ Upstream conformance: `https://github.com/projectfluent/fluent`
 - M2a (done): resolver core — literals, variables, message/term
   references, attributes, terms with parameter scopes, selects and
   plural-category matching, isolation, runtime functions, transforms,
-  bounded expansion and cycles; 170 of 244 upstream cases green, with
-  the remainder scheduled (M2b/M2c) or recorded as Ada-equivalent.
-- M2b: `NUMBER` option surface and the `Intl.NumberFormat` cases.
+  bounded expansion and cycles.
+- M2b (done): `NUMBER` option surface — minimum/maximum fraction
+  digits, minimum integer digits, grouping, the raw fallback for an
+  invalid option, and the decimal formatter's 18-digit surface. The
+  matrix now inventories 245 upstream cases (the previous count missed
+  one single-quoted test name): 174 green, 41 DATETIME, 2
+  locale-bound, 10 resource-loading, 17 Ada-equivalent, 1 documented
+  divergence.
 - M2c: `DATETIME`, Temporal-shaped values, vendored zone rules.
 - M3: CLDR plural subset + `langneg`/`fallback` parity vs `Intl.*` goldens.
 

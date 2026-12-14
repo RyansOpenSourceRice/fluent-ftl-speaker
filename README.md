@@ -10,14 +10,15 @@ Project Fluent (FTL) translation library in Ada — pure Ada, SPARK Silver,
 no host internationalization libraries.
 
 > **Status: pre-1.0, not production ready.** The FTL parser, pattern
-> AST, and the M2a resolver core are complete: message formatting with
-> variables, references, attributes, terms, selects, isolation, and
-> runtime functions matches `@fluent/bundle@0.19.1` for 170 of its 244
-> cases (`tests/parity/MATRIX.md`). `NUMBER` options and `DATETIME` are
-> the next increments; locale services cover English only, and
-> `Fluent.Resource` is still an exact-match placeholder. The crate is
-> not on the Alire index yet, so treat the public API as unstable
-> until 1.0.
+> AST, and the resolver core are complete: message formatting with
+> variables, references, attributes, terms, selects, isolation, runtime
+> functions, and the `NUMBER` option surface (fraction digits, integer
+> padding, grouping) matches `@fluent/bundle@0.19.1` for 174 of its 245
+> cases, with 17 JavaScript-host assertions recorded as Ada-equivalent
+> (`tests/parity/MATRIX.md`). `DATETIME` is the next increment; locale
+> services cover English only, and `Fluent.Resource` is still an
+> exact-match placeholder. The crate is not on the Alire index yet, so
+> treat the public API as unstable until 1.0.
 
 ## Install
 
