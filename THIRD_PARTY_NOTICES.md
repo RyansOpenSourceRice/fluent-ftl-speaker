@@ -18,6 +18,10 @@ following open-source components, whose licenses require attribution:
   expectations derived from `test/fixtures/*.json`) — Mozilla / Project
   Fluent contributors. Apache License 2.0.
   Source: `https://github.com/projectfluent/fluent`.
+- **`@fluent/bundle@0.19.1` test-case names** in
+  `tests/parity/MATRIX.md` — Mozilla / Project Fluent contributors.
+  Apache License 2.0.
+  Source: `https://github.com/projectfluent/fluent.js`.
 
 ## Test-only dependencies (not shipped)
 

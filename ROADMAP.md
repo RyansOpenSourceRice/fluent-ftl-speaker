@@ -18,14 +18,20 @@
 
 ## Planned
 
-- **M2** — resolver: literals, variables, message/term references,
-  attributes, `NUMBER`/`DATETIME` (including Temporal-shaped date/time
-  values and vendored IANA zone rules), select evaluation, fallback
-  rendering. Parity is judged against the full `@fluent/bundle@0.19.1`
-  test suite, ported case-by-case with a traceability matrix; JS-only
-  host assertions (prototype pollution, memoizer identity, JS memory
-  bombs) get Ada-equivalent tests rather than being dropped. Tests move
-  to AUnit (test-only package) and proof runs through a bounded script.
+- **M2a (done)** — resolver core: literals, variables, message/term
+  references, attributes, term parameter scopes, selects and plural
+  categories, isolation, runtime functions, transforms, bounded
+  expansion and cycle detection. Parity is tracked case-by-case in
+  `tests/parity/MATRIX.md`: 170 of 244 upstream cases green; 34 need
+  DATETIME, 14 need the `NUMBER` option surface, 12 are locale-bound,
+  13 are Ada-equivalent host assertions, 1 is a documented parser
+  divergence.
+- **M2b** — `NUMBER` option surface (`useGrouping`,
+  min/max fraction and significant digits, unit/currency displays) and
+  the `functions_builtin` cases.
+- **M2c** — `DATETIME` with Temporal-shaped values and vendored IANA
+  zone rules; `temporal_test` and the date cases of the argument,
+  isolation, and runtime-function suites.
 - **M3** — CLDR plural subset per locale behind
   `Fluent.Locale.Plural_Of`, validated against `Intl.*` goldens;
   langneg/prefix locale fallback (`fr-CA → fr → en-US`, lookup,

@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.2.0 (M2a — resolver core)
+
+- Added `Fluent.Bundle` as a real resolver: `Create` copies a parsed
+  resource into bounded storage; `Format`/`Format_Attribute` render
+  text, number literals (with literal precision), `$variables`,
+  message and attribute references, terms with fresh parameter scopes,
+  select expressions (value match, then plural category), nested
+  placeables, and runtime functions registered with `Add_Function`.
+  Isolation (`Set_Isolating`) and a text transform (`Set_Transform`)
+  match the reference behaviour; errors are values appended to an
+  `Error_State`, never raised.
+- Expansion is bounded: more than 100 placeables or eight reference
+  levels report `Too_Large` and collapse the result to `{???}`, the
+  reference's fatal `RangeError`; cycles are detected per pattern span
+  and degrade only the offending reference.
+- Added `Fluent.Locale.Format_Number` (en-US default shape, up to
+  three fraction digits, `NaN`/infinity and higher precision refused)
+  and `Plural_Of_Number`; added
+  `Fluent.Errors.Error_State` with `Clear`/`Report`; renamed the
+  unknown-variable kind and added function/type/range kinds.
+- Parity: `tests/parity/MATRIX.md` records 170 of 244
+  `@fluent/bundle@0.19.1` cases green, 34 scheduled for DATETIME, 14
+  for the `NUMBER` option surface, 12 locale-bound, 13 Ada-equivalent,
+  1 documented parser divergence (message attribute as selector,
+  E0018).
+- `Fluent.Pattern` accepts attributed term calls as selectors
+  (`-term.attr(arg: …) ->`), matching the fixtures.
+- `Value` is a flat record (`Kind`, `Text`/`Len`, `Number`,
+  `Min_Fraction`) rather than a variant; a none value carries its
+  fallback image in `Text`. Code that read `V.Fallback` /
+  `V.Fallback_Len` reads `V.Text` / `V.Len`.
+- `Fluent.Bundle.Function_Handler` is a procedure
+  `(Args : Call; Result : out Value)` instead of a function returning
+  `Value`. SPARK cannot prove the feasibility of a function type whose
+  result is a record with an array component, and the procedure form
+  has no such obligation; handlers registered with `Add_Function` now
+  write their result.
+- Values fail closed at the documented bounds instead of raising: a
+  source span outside the parsed source, an identifier longer than
+  `Max_Identifier_Length`, a diagnostic image longer than
+  `Max_Argument_Text` (truncated), and a `\U` escape above `16#10FFFF#`
+  (becomes U+FFFD, like a lone surrogate) all resolve to the same
+  behaviour as the reference's own error paths or to a replacement
+  character, never to a constraint error.
+- Version moved to 0.2.0.
+
 ## Unreleased (test harness — AUnit)
 
 - Tests moved to AUnit 26.0.0 in a separate test-only Alire crate

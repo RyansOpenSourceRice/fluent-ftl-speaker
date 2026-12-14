@@ -12,6 +12,7 @@ with AUnit.Run;
 with AUnit.Test_Suites;
 with Test_Entries;
 with Test_Patterns;
+with Test_Resolver;
 with Test_Units;
 
 procedure Test_All is
@@ -29,6 +30,7 @@ procedure Test_All is
       AUnit.Test_Suites.Add_Test (S, Test_Units.Suite);
       AUnit.Test_Suites.Add_Test (S, Test_Entries.Suite);
       AUnit.Test_Suites.Add_Test (S, Test_Patterns.Suite);
+      AUnit.Test_Suites.Add_Test (S, Test_Resolver.Suite);
       return S;
    end Suite;
 
